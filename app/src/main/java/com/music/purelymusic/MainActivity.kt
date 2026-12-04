@@ -127,7 +127,7 @@ fun MainScreen(viewModel: PlayerViewModel, window: Window) {
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? -> uri?.let { viewModel.tempMusicUri = it } }
+    ) { uri: Uri? -> uri?.let(viewModel::importSong) }
 
     // 批量导入文件选择器
     val batchFilePickerLauncher = rememberLauncherForActivityResult(
@@ -140,7 +140,7 @@ fun MainScreen(viewModel: PlayerViewModel, window: Window) {
 
     val coverPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
-    ) { uri: Uri? -> uri?.let { viewModel.tempCoverUri = it } }
+    ) { uri: Uri? -> uri?.let { viewModel.editCoverUri = it } }
 
     val playlistCoverPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
@@ -148,7 +148,7 @@ fun MainScreen(viewModel: PlayerViewModel, window: Window) {
     val lrcPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri: Uri? ->
-        uri?.let { viewModel.tempLrcUri = it }
+        uri?.let { viewModel.editLrcUri = it }
     }
 
     val isPrimaryRoute = currentRoute == "home" || currentRoute == "library" || currentRoute == "settings"
@@ -195,8 +195,6 @@ fun MainScreen(viewModel: PlayerViewModel, window: Window) {
                         onNavigateToPlayer = { navController.navigate("player") },
                         onPickFile = { filePickerLauncher.launch("audio/*") },
                         onBatchPickFile = { batchFilePickerLauncher.launch(arrayOf("audio/*")) },
-                        onPickCover = { coverPickerLauncher.launch("image/*") },
-                        onPickLrc = { lrcPickerLauncher.launch("*/*") },
                         onNavigateToCreatePlaylist = { navController.navigate("create_playlist") }
                     )
                 }
@@ -327,6 +325,8 @@ fun MainScreen(viewModel: PlayerViewModel, window: Window) {
                     )
                 }
             }
+
+            SongMetadataDialogs(viewModel)
 
             AnimatedVisibility(
                 visible = viewModel.currentSong != null && !isPlayerRoute && currentRoute != "equalizer",

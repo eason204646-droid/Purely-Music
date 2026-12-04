@@ -4,6 +4,9 @@ package com.music.purelymusic
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.music.purelymusic.data.AlbumEntity
@@ -83,14 +86,46 @@ class AppDatabaseMigrationTest {
         assertPreservedData(migrated)
     }
 
+    @Test
+    fun artworkKeepsItsOriginalColorOnUpgradeAndCanBeTintedAndReset() = runBlocking {
+        createVersion9Database(populated = true)
+        val version11 = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(databaseName)
+            .callback(object : SupportSQLiteOpenHelper.Callback(11) {
+                override fun onCreate(db: SupportSQLiteDatabase) = error("Expected the version 9 fixture")
+
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                    AppDatabase.MIGRATION_9_10.migrate(db)
+                    AppDatabase.MIGRATION_10_11.migrate(db)
+                }
+            })
+            .build()
+        FrameworkSQLiteOpenHelperFactory().create(version11).use {
+            it.writableDatabase.execSQL(
+                "UPDATE albums SET titleArtworkPath = 'title.png', titleArtworkCoverPath = 'clean.png', titleArtworkEnabled = 1"
+            )
+        }
+        val dao = openCurrentDatabase().albumDao()
+        val original = checkNotNull(dao.getAlbumById("album-1"))
+        assertNull(original.titleArtworkFillColor)
+        assertEquals("title.png", original.titleArtworkPath)
+        assertEquals("clean.png", original.titleArtworkCoverPath)
+        val color = 0xFF425BE0.toInt()
+        assertEquals(0, dao.setTitleArtworkFillColor("album-1", "old-title.png", color))
+        assertEquals(1, dao.setTitleArtworkFillColor("album-1", "title.png", color))
+        assertEquals(original.copy(titleArtworkFillColor = color), dao.getAlbumById("album-1"))
+        assertEquals(1, dao.setTitleArtworkFillColor("album-1", "title.png", null))
+        assertEquals(original, dao.getAlbumById("album-1"))
+    }
+
     private fun openCurrentDatabase(): AppDatabase = Room.databaseBuilder(context, AppDatabase::class.java, databaseName)
-        .addMigrations(AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11)
+        .addMigrations(AppDatabase.MIGRATION_9_10, AppDatabase.MIGRATION_10_11, AppDatabase.MIGRATION_11_12)
         .allowMainThreadQueries()
         .build()
         .also {
             database = it
             // Force migration and Room validation; build() alone does not open the database.
-            assertEquals(11, it.openHelper.writableDatabase.version)
+            assertEquals(12, it.openHelper.writableDatabase.version)
             it.openHelper.writableDatabase.query("PRAGMA foreign_key_check").use { cursor -> assertFalse(cursor.moveToFirst()) }
         }
 

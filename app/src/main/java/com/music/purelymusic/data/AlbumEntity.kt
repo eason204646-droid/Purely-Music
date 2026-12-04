@@ -30,7 +30,8 @@ data class AlbumEntity(
     @ColumnInfo(defaultValue = "0") val createdAt: Long = 0,
     val titleArtworkPath: String? = null,
     val titleArtworkCoverPath: String? = null,
-    @ColumnInfo(defaultValue = "0") val titleArtworkEnabled: Boolean = false
+    @ColumnInfo(defaultValue = "0") val titleArtworkEnabled: Boolean = false,
+    val titleArtworkFillColor: Int? = null
 )
 
 // 转换工具：Album <-> Entity
@@ -43,7 +44,8 @@ fun Album.toEntity(): AlbumEntity {
         createdAt = createdAt,
         titleArtworkPath = titleArtworkPath,
         titleArtworkCoverPath = titleArtworkCoverPath,
-        titleArtworkEnabled = titleArtworkEnabled
+        titleArtworkEnabled = titleArtworkEnabled,
+        titleArtworkFillColor = titleArtworkFillColor
     )
 }
 
@@ -56,6 +58,7 @@ fun AlbumEntity.toAlbum(): Album {
         createdAt = createdAt,
         titleArtworkPath = titleArtworkPath,
         titleArtworkCoverPath = titleArtworkCoverPath,
-        titleArtworkEnabled = titleArtworkEnabled
+        titleArtworkEnabled = titleArtworkEnabled,
+        titleArtworkFillColor = titleArtworkFillColor
     )
 }

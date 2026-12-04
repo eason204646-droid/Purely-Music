@@ -16,6 +16,7 @@ import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.URLEncoder
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import okhttp3.Request
 import okhttp3.Response
@@ -40,15 +41,20 @@ class MetadataRepository(
         .readTimeout(TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
         .build()
 
-    suspend fun fetch(title: String, artist: String, source: String): MetadataFetchResult =
+    suspend fun fetch(
+        title: String,
+        artist: String,
+        source: String,
+        includeLyrics: Boolean = true
+    ): MetadataFetchResult =
         withContext(Dispatchers.IO) {
             if (networkAccess.isOffline) return@withContext MetadataFetchResult()
             if (apiKey.isBlank()) {
                 return@withContext MetadataFetchResult(error = "未配置 MUSIC_API_KEY")
             }
-            val keywords = URLEncoder.encode("$title $artist", Charsets.UTF_8.name())
+            val keywords = URLEncoder.encode(listOf(title, artist).filter(String::isNotBlank).joinToString(" "), Charsets.UTF_8.name())
             runCatching {
-                if (source == "mixed") fetchMixed(keywords) else fetchNetease(keywords)
+                if (source == "mixed") fetchMixed(keywords, includeLyrics) else fetchNetease(keywords, includeLyrics)
             }.getOrElse { error ->
                 if (error is CancellationException) throw error
                 if (networkAccess.isOffline) return@getOrElse MetadataFetchResult()
@@ -56,46 +62,50 @@ class MetadataRepository(
             }
         }
 
-    private suspend fun fetchNetease(keywords: String): MetadataFetchResult {
+    private suspend fun fetchNetease(keywords: String, includeLyrics: Boolean): MetadataFetchResult {
         val response = gson.fromJson(
             requestText("https://api.yaohud.cn/api/music/wy?key=$apiKey&msg=$keywords&n=1"),
             WyApiResponse::class.java
         )
         if (response.code != 200) return MetadataFetchResult(error = "音乐服务返回错误：${response.msg}")
 
-        val coverPath = response.data.picture.takeIf(String::isNotBlank)
-            ?.let { runCatching { downloadCover(it) }.getOrNull() }
-        val lyricPath = response.data.lrc.takeIf(String::isNotBlank)
-            ?.let { runCatching { downloadNeteaseLyrics(it) }.getOrNull() }
+        val data = response.data ?: return MetadataFetchResult(error = "未获取到歌曲信息")
+        val coverPath = data.picture?.takeIf(String::isNotBlank)
+            ?.let { fetchOptional { downloadCover(it) } }
+        val lyricPath = data.lrc?.takeIf { includeLyrics && it.isNotBlank() }
+            ?.let { fetchOptional { downloadNeteaseLyrics(it) } }
         return MetadataFetchResult(
             coverPath = coverPath,
             lyricPath = lyricPath,
-            albumName = response.data.album.takeIf(String::isNotBlank),
-            albumArtist = response.data.songname.takeIf(String::isNotBlank),
-            error = if (coverPath == null && lyricPath == null) "未获取到可用封面或歌词" else null
+            albumName = data.album?.trim()?.takeIf(String::isNotEmpty),
+            albumArtist = data.songname?.trim()?.takeIf(String::isNotEmpty),
+            error = if (coverPath == null && lyricPath == null) {
+                if (includeLyrics) "未获取到可用封面或歌词" else "未获取到可用的在线封面"
+            } else null
         )
     }
 
-    private suspend fun fetchMixed(keywords: String): MetadataFetchResult = coroutineScope {
-        val cover = async { runCatching { fetchQqCover(keywords) }.getOrNull() }
-        val lyric = async { runCatching { fetchMiguLyrics(keywords) }.getOrNull() }
+    private suspend fun fetchMixed(keywords: String, includeLyrics: Boolean): MetadataFetchResult = coroutineScope {
+        val cover = async { fetchOptional { fetchQqCover(keywords) } }
+        val lyric = if (includeLyrics) async { fetchOptional { fetchMiguLyrics(keywords) } } else null
         val coverResult = cover.await()
-        val lyricResult = lyric.await()
+        val lyricResult = lyric?.await()
         MetadataFetchResult(
-            coverPath = coverResult?.first,
+            coverPath = coverResult,
             lyricPath = lyricResult,
-            albumArtist = coverResult?.second,
-            error = if (coverResult == null && lyricResult == null) "混合模式未获取到封面或歌词" else null
+            error = if (coverResult == null && lyricResult == null) {
+                if (includeLyrics) "未获取到可用封面或歌词" else "未获取到可用的在线封面"
+            } else null
         )
     }
 
-    private suspend fun fetchQqCover(keywords: String): Pair<String?, String?>? {
+    private suspend fun fetchQqCover(keywords: String): String? {
         val response = gson.fromJson(
             requestText("https://api.yaohud.cn/api/music/qq?key=$apiKey&msg=$keywords&n=1"),
             QqApiResponse::class.java
         )
-        if (response.code != 200 || response.data.picture.isBlank()) return null
-        return downloadCover(response.data.picture) to response.data.songname.takeIf(String::isNotBlank)
+        if (response.code != 200) return null
+        return response.data?.picture?.takeIf(String::isNotBlank)?.let { downloadCover(it) }
     }
 
     private suspend fun fetchMiguLyrics(keywords: String): String? {
@@ -103,8 +113,16 @@ class MetadataRepository(
             requestText("https://api.yaohud.cn/api/music/migu?key=$apiKey&msg=$keywords&n=1"),
             MiguDetailResponse::class.java
         )
-        if (response.code != 200 || response.data.lrc_url.isBlank()) return null
-        return saveDirectLyrics(response.data.lrc_url)
+        if (response.code != 200) return null
+        return response.data?.lrc_url?.takeIf(String::isNotBlank)?.let { saveDirectLyrics(it) }
+    }
+
+    private suspend fun fetchOptional(work: suspend () -> String?): String? = try {
+        work()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
     }
 
     private suspend fun downloadCover(url: String): String? {
@@ -113,23 +131,26 @@ class MetadataRepository(
             val body = response.body ?: return null
             val contentLength = body.contentLength()
             require(contentLength <= MAX_COVER_BYTES || contentLength < 0) { "封面文件过大" }
-            fileStore.saveStream(
+            val path = fileStore.saveStream(
                 body.byteStream(),
-                "cover_${System.currentTimeMillis()}.jpg",
+                "cover_${UUID.randomUUID()}.jpg",
                 MAX_COVER_BYTES
-            )
+            ) ?: return null
+            if (isReadableCover(path)) return path
+            fileStore.deleteOwnedFile(path)
+            return null
         }
     }
 
     private suspend fun downloadNeteaseLyrics(url: String): String? {
         val response = gson.fromJson(requestText(url, MAX_LYRIC_BYTES), LrcJsonResponse::class.java)
         val lyric = response.data?.lyric?.takeIf(String::isNotBlank) ?: return null
-        return fileStore.saveText(lyric, "lrc_${System.currentTimeMillis()}.lrc")
+        return fileStore.saveText(lyric, "lrc_${UUID.randomUUID()}.lrc")
     }
 
     private suspend fun saveDirectLyrics(url: String): String? {
         val lyric = requestText(url, MAX_LYRIC_BYTES).takeIf(String::isNotBlank) ?: return null
-        return fileStore.saveText(lyric, "lrc_${System.currentTimeMillis()}.lrc")
+        return fileStore.saveText(lyric, "lrc_${UUID.randomUUID()}.lrc")
     }
 
     private fun requestText(url: String, maxBytes: Long = MAX_RESPONSE_BYTES): String {

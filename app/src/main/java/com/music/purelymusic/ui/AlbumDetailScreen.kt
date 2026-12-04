@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -157,7 +158,8 @@ fun AlbumDetailScreen(
                                     bitmap = remember(bitmap) { bitmap.asImageBitmap() },
                                     contentDescription = album.name,
                                     modifier = Modifier.width(width).height(height).semantics { heading() },
-                                    contentScale = ContentScale.Fit
+                                    contentScale = ContentScale.Fit,
+                                    colorFilter = album.titleArtworkFillColor?.let { ColorFilter.tint(Color(it)) }
                                 )
                             } else {
                                 Text(

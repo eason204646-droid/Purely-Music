@@ -98,15 +98,15 @@ data class WyApiMusic(
 
 data class WyApiData(
     val name: String,
-    val songname: String,
-    val album: String,
+    val songname: String?,
+    val album: String?,
     val songtitle: String,
-    val picture: String,
+    val picture: String?,
     val url: String,
     val musicurl: String,
     val music: WyApiMusic,
     val lrctxt: String?,
-    val lrc: String,
+    val lrc: String?,
     val catalog: String
 )
 
@@ -118,7 +118,7 @@ data class WyApiDebug(
 data class WyApiResponse(
     val code: Int,
     val msg: String,
-    val data: WyApiData,
+    val data: WyApiData?,
     val debug: WyApiDebug,
     val exec_time: Double,
     val tips: String,
@@ -152,7 +152,8 @@ data class Album(
     val createdAt: Long = System.currentTimeMillis(),
     val titleArtworkPath: String? = null,
     val titleArtworkCoverPath: String? = null,
-    val titleArtworkEnabled: Boolean = false
+    val titleArtworkEnabled: Boolean = false,
+    val titleArtworkFillColor: Int? = null
 )
 
 /**
@@ -162,7 +163,7 @@ data class Album(
 data class QqApiData(
     val songname: String,      // 歌手名
     val name: String,          // 歌曲名
-    val picture: String,       // 封面图片URL
+    val picture: String?,      // 封面图片URL
     val musicurl: String,
     val html: String,
     val vip: String,
@@ -180,7 +181,7 @@ data class QqApiDebug(
 data class QqApiResponse(
     val code: Int,
     val msg: String,
-    val data: QqApiData,
+    val data: QqApiData?,
     val debug: QqApiDebug,
     val exec_time: Double,
     val tips: String,
@@ -196,7 +197,7 @@ data class MiguDetailData(
     val title: String,         // 歌曲名
     val singer: String,        // 歌手名
     val cover: String,         // 封面URL
-    val lrc_url: String,       // 歌词URL
+    val lrc_url: String?,      // 歌词URL
     val music_url: String,     // 音乐URL
     val detail_link: String,
     val contentId: String,
@@ -210,7 +211,7 @@ data class MiguDetailDebug(
 data class MiguDetailResponse(
     val code: Int,
     val msg: String,
-    val data: MiguDetailData,
+    val data: MiguDetailData?,
     val debug: MiguDetailDebug,
     val exec_time: Double,
     val tips: String,

@@ -44,6 +44,9 @@ interface AlbumDao {
     @Query("UPDATE albums SET titleArtworkEnabled = :enabled WHERE id = :albumId AND titleArtworkPath IS NOT NULL")
     suspend fun setTitleArtworkEnabled(albumId: String, enabled: Boolean): Int
 
+    @Query("UPDATE albums SET titleArtworkFillColor = :color WHERE id = :albumId AND titleArtworkPath = :artworkPath")
+    suspend fun setTitleArtworkFillColor(albumId: String, artworkPath: String, color: Int?): Int
+
     @Delete
     suspend fun deleteAlbum(album: AlbumEntity)
 

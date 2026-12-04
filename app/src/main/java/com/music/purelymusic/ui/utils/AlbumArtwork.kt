@@ -23,6 +23,8 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
+private const val BACKGROUND_CUTOFF = 16f
+
 internal suspend fun loadAlbumBitmap(context: Context, source: Any, size: Int = 1280): Bitmap? {
     return try {
         val request = ImageRequest.Builder(context)
@@ -55,8 +57,7 @@ internal class ExtractedAlbumTitle(
 )
 
 /**
- * Fits a local background palette from around the selection, then estimates a soft matte.
- * A sampled lettering color can guide the separation on covers with competing colors.
+ * Estimates a soft matte from the ink and the colors around the selection.
  */
 internal suspend fun extractAlbumTitle(
     cover: Bitmap,
@@ -69,15 +70,29 @@ internal suspend fun extractAlbumTitle(
     val height = region.height()
     if (width < 6 || height < 6) return@withContext null
     val pixels = cover.readPixels(region)
-    val backgroundColors = IntArray(pixels.size)
-    val matte = FloatArray(pixels.size)
-    val bands = localBackgroundModels(cover, region, strength)
-    val sampledColor = foreground?.takeIf { region.contains(it.x, it.y) }?.let {
+    val bands = localBackgroundModels(cover, region)
+    val backgroundSamples = bands.map { it.samples }
+    val sample = foreground?.takeIf { region.contains(it.x, it.y) }
+    val sampledColor = sample?.let {
         cover.getPixel(it.x, it.y)
     }
+    val backdrop = findTitleBackdrop(cover, region, pixels, backgroundSamples, sample)
+    val knownBackground = backdrop?.mask
     val bandPositions = FloatArray(width) { x -> x.toFloat() / (width - 1) * bands.lastIndex }
+    val flatInk = findFlatTitleInk(pixels, width, height, backgroundSamples, knownBackground, sampledColor) { x, y, color ->
+        backgroundContrast(color, bands[bandPositions[x].roundToInt()], backdrop, x, y)
+    }
+    if (flatInk != null) {
+        val edgeRadius = (1 + max(cover.width, cover.height) / 550).coerceAtMost(3)
+        val flatMatte = extractFlatTitleInk(pixels, width, height, flatInk, strength, edgeRadius, knownBackground)
+        finishTitleExtraction(flatMatte, region, removeWeak = true)?.let { return@withContext it }
+    }
+
+    val matteColors = IntArray(pixels.size)
+    val matte = FloatArray(pixels.size)
+    val strengthAdjustment = (strength - 0.5f) * 56f
     val dominantInk = if (sampledColor != null) chromaOf(sampledColor) else {
-        findDominantInk(pixels, width, height, bands, bandPositions)
+        findDominantInk(pixels, width, height, bands, bandPositions, backdrop)
     }
 
     for (y in 0 until height) {
@@ -86,56 +101,88 @@ internal suspend fun extractAlbumTitle(
         val rowWeight = 0.50f * smoothUnit((abs(row - 0.5f) - 0.04f) / 0.46f)
         for (x in 0 until width) {
             val index = y * width + x
+            if (knownBackground?.get(index) == true) continue
             val color = pixels[index]
-            val position = bandPositions[x]
-            val firstIndex = position.toInt()
-            val secondIndex = min(firstIndex + 1, bands.lastIndex)
-            val fraction = position - firstIndex
-            val first = bands[firstIndex]
-            val second = bands[secondIndex]
-            val firstBackground = nearestColor(first.palette, color)
-            val secondBackground = if (firstIndex == secondIndex) firstBackground else nearestColor(second.palette, color)
-            val firstDistance = distanceFromBackground(first, color, firstBackground, row, rowWeight)
-            val secondDistance = if (firstIndex == secondIndex) firstDistance else {
-                distanceFromBackground(second, color, secondBackground, row, rowWeight)
+            val localBackdrop = backdrop?.takeIf { it.spans(x, y) }
+            val background: Int
+            val distance: Float
+            val baseCutoff: Float
+            if (localBackdrop != null) {
+                background = localBackdrop.colorAt(x, y)
+                distance = sqrt(colorDistanceSquared(color, background))
+                baseCutoff = localBackdrop.cutoff
+            } else {
+                val position = bandPositions[x]
+                val firstIndex = position.toInt()
+                val secondIndex = min(firstIndex + 1, bands.lastIndex)
+                val fraction = position - firstIndex
+                val first = bands[firstIndex]
+                val second = bands[secondIndex]
+                val firstBackground = nearestColor(first.palette, color)
+                val secondBackground = if (firstIndex == secondIndex) firstBackground else nearestColor(second.palette, color)
+                val firstDistance = distanceFromBackground(first, color, firstBackground, row, rowWeight)
+                val secondDistance = if (firstIndex == secondIndex) firstDistance else {
+                    distanceFromBackground(second, color, secondBackground, row, rowWeight)
+                }
+                background = if (fraction < 0.5f) firstBackground else secondBackground
+                distance = firstDistance + (secondDistance - firstDistance) * fraction
+                baseCutoff = first.cutoff + (second.cutoff - first.cutoff) * fraction
             }
-            val distance = firstDistance + (secondDistance - firstDistance) * fraction
-            val cutoff = first.cutoff + (second.cutoff - first.cutoff) * fraction
+            val transition = localBackdrop?.transition ?: 22f
+            val adjustment = if (localBackdrop?.plane != null) (strength - 0.5f) * transition * 1.8f else strengthAdjustment
+            val cutoff = (baseCutoff + adjustment).coerceAtLeast(3f)
             val contrast = if (sampledColor == null) 0f else {
                 val foregroundDistance = sqrt(colorDistanceSquared(color, sampledColor))
                 (distance - foregroundDistance).coerceIn(-30f, 30f) * 0.84f + 7f
             }
-            val background = if (fraction < 0.5f) firstBackground else secondBackground
-            val affinity = dominantInk?.let { chromaAffinity(color, it) } ?: 1f
+            // Reliable backdrop contrast lets each color of a gradient stand on its own.
+            val inkHint = dominantInk.takeIf { localBackdrop == null }
+            val affinity = inkHint?.let { chromaAffinity(color, it) } ?: 1f
             // A darker print texture can still carry the ink hue of a bright stroke.
-            val hueSupport = dominantInk?.let { ink ->
+            val hueSupport = inkHint?.let { ink ->
                 val backgroundAffinity = chromaAffinity(background, ink)
                 val evidence = (distance / 12f).coerceIn(0f, 1f)
                 (affinity - backgroundAffinity * 0.88f).coerceAtLeast(0f) * evidence * 46f
             } ?: 0f
-            val probability = smoothUnit((distance + contrast + hueSupport - cutoff + 7f) / 22f)
+            val probability = smoothUnit((distance + contrast + hueSupport - cutoff + 7f) / transition)
             // When a single ink accounts for most clear foreground pixels, keep unrelated
             // highlights from becoming foreground seeds. The manual sample can also guide mixed titles.
-            val inkWeight = if (dominantInk != null && sampledColor == null) {
-                val match = chromaAffinity(color, dominantInk, maxDifference = 0.46f)
+            val inkWeight = if (inkHint != null && sampledColor == null) {
+                val match = chromaAffinity(color, inkHint, maxDifference = 0.46f)
                 val intensity = maxOf(Color.red(color), Color.green(color), Color.blue(color))
                 val penalty = 0.70f * smoothUnit((intensity - 52f) / 72f)
                 1f - penalty * (1f - smoothUnit((match - 0.33f) / 0.45f))
             } else 1f
             matte[index] = probability * inkWeight
-            backgroundColors[index] = background
+            matteColors[index] = background
         }
     }
 
     refineTitleMatte(pixels, matte, width, height)
-    for (index in pixels.indices) {
-        val color = pixels[index]
-        pixels[index] = unblend(color, backgroundColors[index], matte[index] * (Color.alpha(color) / 255f))
+    if (knownBackground != null) {
+        for (index in matte.indices) {
+            if (knownBackground[index]) matte[index] = 0f
+        }
     }
-    removeSpecks(pixels, width, height, removeWeak = dominantInk != null && sampledColor == null)
-    if (pixels.count { Color.alpha(it) < 16 } < pixels.size / 50) return@withContext null
-    val artwork = trimmedArtwork(pixels, width, height) ?: return@withContext null
-    ExtractedAlbumTitle(artwork, Rect(region), pixels)
+    // Replace each background estimate with its recovered ARGB pixel after the matte is fixed.
+    for (y in 0 until height) {
+        ensureActive()
+        for (x in 0 until width) {
+            val index = y * width + x
+            val color = pixels[index]
+            val opacity = matte[index] * (Color.alpha(color) / 255f)
+            val edge = if (opacity >= 0.08f) recoverVariableTitleEdge(pixels, matte, width, height, x, y) else null
+            matteColors[index] = edge ?: unblend(color, matteColors[index], opacity)
+        }
+    }
+    finishTitleExtraction(matteColors, region, removeWeak = dominantInk != null && sampledColor == null)
+}
+
+private fun finishTitleExtraction(pixels: IntArray, region: Rect, removeWeak: Boolean): ExtractedAlbumTitle? {
+    removeSpecks(pixels, region.width(), region.height(), removeWeak)
+    if (pixels.count { Color.alpha(it) < 16 } < pixels.size / 50) return null
+    val artwork = trimmedArtwork(pixels, region.width(), region.height()) ?: return null
+    return ExtractedAlbumTitle(artwork, Rect(region), pixels)
 }
 
 /** Fills the extracted lettering on a display-only copy using the surrounding cover colors. */
@@ -209,8 +256,31 @@ private data class BackgroundBand(
     val palette: IntArray,
     val upperPalette: IntArray,
     val lowerPalette: IntArray,
-    val cutoff: Float
+    val cutoff: Float,
+    val samples: IntArray
 )
+
+private class TitleBackdrop(
+    val mask: BooleanArray,
+    private val baseColor: Int,
+    val plane: TitleBackgroundPlane?,
+    private val topRows: IntArray,
+    private val bottomRows: IntArray
+) {
+    val cutoff = plane?.let { it.noiseRadius + 8f } ?: BACKGROUND_CUTOFF
+    val transition = plane?.let { (it.noiseRadius * 1.6f).coerceIn(7f, 18f) } ?: 22f
+
+    fun colorAt(x: Int, y: Int): Int = if (plane == null) baseColor else plane.colorAt(x, y)
+    fun spans(x: Int, y: Int): Boolean = y in topRows[x]..bottomRows[x]
+}
+
+private fun backgroundContrast(color: Int, band: BackgroundBand, backdrop: TitleBackdrop?, x: Int, y: Int): Float {
+    return if (backdrop != null && backdrop.spans(x, y)) {
+        sqrt(colorDistanceSquared(color, backdrop.colorAt(x, y))) - backdrop.cutoff
+    } else {
+        sqrt(colorDistanceSquared(color, nearestColor(band.palette, color))) - band.cutoff
+    }
+}
 
 private fun distanceFromBackground(
     band: BackgroundBand,
@@ -256,7 +326,8 @@ private fun findDominantInk(
     width: Int,
     height: Int,
     bands: List<BackgroundBand>,
-    bandPositions: FloatArray
+    bandPositions: FloatArray,
+    backdrop: TitleBackdrop?
 ): InkChroma? {
     val hues = Array(24) { mutableListOf<Int>() }
     val hsv = FloatArray(3)
@@ -264,11 +335,11 @@ private fun findDominantInk(
     var candidateCount = 0
     for (y in 0 until height step step) {
         for (x in 0 until width step step) {
-            val color = pixels[y * width + x]
+            val index = y * width + x
+            if (backdrop?.mask?.get(index) == true) continue
+            val color = pixels[index]
             val model = bands[bandPositions[x].roundToInt()]
-            val separation = colorDistanceSquared(color, nearestColor(model.palette, color))
-            val minimum = model.cutoff + 14f
-            if (separation < minimum * minimum) continue
+            if (backgroundContrast(color, model, backdrop, x, y) < 14f) continue
             candidateCount++
             Color.colorToHSV(color, hsv)
             if (hsv[1] < 0.39f || hsv[2] < 0.26f) continue
@@ -280,13 +351,13 @@ private fun findDominantInk(
         hues[index].size + hues[(index + 1) % hues.size].size + hues[(index + hues.lastIndex) % hues.size].size
     }
     val neighbors = hues[center] + hues[(center + 1) % hues.size] + hues[(center + hues.lastIndex) % hues.size]
-    if (neighbors.size < candidateCount * 0.73f) return null
+    if (neighbors.size < candidateCount * 0.85f) return null
     val colors = neighbors.mapNotNull(::chromaOf)
     if (colors.isEmpty()) return null
     return InkChroma(colors.map { it.redGreen }.average().toFloat(), colors.map { it.blueGreen }.average().toFloat())
 }
 
-private fun localBackgroundModels(cover: Bitmap, region: Rect, strength: Float): List<BackgroundBand> {
+private fun localBackgroundModels(cover: Bitmap, region: Rect): List<BackgroundBand> {
     val count = (region.width() / 130).coerceIn(2, 7)
     val spacing = region.width() / (count - 1f)
     val gap = (min(region.width(), region.height()) / 16).coerceIn(6, 24)
@@ -324,8 +395,8 @@ private fun localBackgroundModels(cover: Bitmap, region: Rect, strength: Float):
                 sides += cover.getPixel(x, region.bottom - 1)
             }
         }
-        val samples = upper + lower + sides
-        val palette = backgroundPalette(samples.toIntArray())
+        val samples = (upper + lower + sides).toIntArray()
+        val palette = backgroundPalette(samples)
         val distances = samples.map { color ->
             sqrt(colorDistanceSquared(color, nearestColor(palette, color)))
         }.sorted()
@@ -334,9 +405,138 @@ private fun localBackgroundModels(cover: Bitmap, region: Rect, strength: Float):
             palette = palette,
             upperPalette = if (upper.size >= 16) backgroundPalette(upper.toIntArray()) else palette,
             lowerPalette = if (lower.size >= 16) backgroundPalette(lower.toIntArray()) else palette,
-            cutoff = (variation + 16f + (strength - 0.5f) * 56f).coerceAtLeast(3f)
+            cutoff = variation + BACKGROUND_CUTOFF,
+            samples = samples
         )
     }
+}
+
+private fun findTitleBackdrop(
+    cover: Bitmap,
+    region: Rect,
+    pixels: IntArray,
+    outsideSamples: List<IntArray>,
+    sample: Point?
+): TitleBackdrop? {
+    // A sloping model accounts for changing illumination. Keep using a solid
+    // backdrop or the local palettes if there is too little spatial evidence.
+    val plane = TitleBackgroundPlane.estimate(cover, region)
+    if (plane != null) {
+        buildTitleBackdrop(cover, region, pixels, sample, Color.TRANSPARENT, plane)?.let { return it }
+    }
+    val color = findSolidBackdropColor(pixels, region.width(), region.height(), outsideSamples) ?: return null
+    return buildTitleBackdrop(cover, region, pixels, sample, color, plane = null)
+}
+
+private fun findSolidBackdropColor(
+    pixels: IntArray,
+    width: Int,
+    height: Int,
+    outsideSamples: List<IntArray>
+): Int? {
+    val step = max(1, max(width, height) / 180)
+    val red = IntArray(256)
+    val green = IntArray(256)
+    val blue = IntArray(256)
+    var opaqueCount = 0
+    var sampleCount = 0
+    for (y in 0 until height step step) {
+        for (x in (y / step) % step until width step step) {
+            sampleCount++
+            val color = pixels[y * width + x]
+            if (Color.alpha(color) < 250) continue
+            red[Color.red(color)]++
+            green[Color.green(color)]++
+            blue[Color.blue(color)]++
+            opaqueCount++
+        }
+    }
+    if (opaqueCount < sampleCount * 0.60f) return null
+
+    fun median(histogram: IntArray): Int {
+        var count = 0
+        return histogram.indices.first { value ->
+            count += histogram[value]
+            count > opaqueCount / 2
+        }
+    }
+    val color = Color.rgb(median(red), median(green), median(blue))
+    val outsideMatches = outsideSamples.sumOf { samples ->
+        samples.count { Color.alpha(it) >= 250 && colorDistanceSquared(it, color) <= 8f * 8f }
+    }
+    return color.takeIf { outsideMatches >= outsideSamples.sumOf { it.size } * 0.33f }
+}
+
+private fun buildTitleBackdrop(
+    cover: Bitmap,
+    region: Rect,
+    pixels: IntArray,
+    sample: Point?,
+    color: Int,
+    plane: TitleBackgroundPlane?
+): TitleBackdrop? {
+    val width = region.width()
+    val height = region.height()
+    val radius = plane?.noiseRadius ?: 8f
+    fun matches(pixel: Int, x: Int, y: Int): Boolean {
+        val background = if (plane == null) color else plane.colorAt(x, y)
+        return Color.alpha(pixel) >= 250 && colorDistanceSquared(pixel, background) <= radius * radius
+    }
+    if (sample != null && matches(cover.getPixel(sample.x, sample.y), sample.x - region.left, sample.y - region.top)) {
+        return null
+    }
+
+    // Validate the prediction inside the crop as well. An unrelated surface
+    // outside the selection can be smooth even when the title sits on a photo.
+    val known = BooleanArray(pixels.size)
+    val topRows = IntArray(width) { height }
+    val bottomRows = IntArray(width) { -1 }
+    val quadrants = IntArray(4)
+    var matchesInCrop = 0
+    for (y in 0 until height) {
+        for (x in 0 until width) {
+            val index = y * width + x
+            if (!matches(pixels[index], x, y)) continue
+            known[index] = true
+            topRows[x] = min(topRows[x], y)
+            bottomRows[x] = y
+            if (plane != null) {
+                val row = if (y < height / 2) 0 else 2
+                val column = if (x < width / 2) 0 else 1
+                quadrants[row + column]++
+            }
+            matchesInCrop++
+        }
+    }
+    if (plane == null) {
+        if (matchesInCrop < pixels.size * 0.56f) return null
+    } else if (matchesInCrop < pixels.size * 0.28f || quadrants.any { it < pixels.size * 0.025f }) {
+        return null
+    }
+
+    fun includeEdgeStrip(edge: Int, direction: Int, outsideRow: Int) {
+        if (outsideRow !in 0 until cover.height) return
+        fun countBackground(row: Int): Int = (0 until width).count { x -> known[row * width + x] }
+        if (countBackground(edge) > width * 0.42f) return
+        val outside = cover.readPixels(Rect(region.left, outsideRow, region.right, outsideRow + 1))
+            .filterIndexed { x, pixel -> !matches(pixel, x, outsideRow - region.top) }
+        if (outside.size < width * 0.58f) return
+        val middle = outside[outside.size / 2]
+        if (outside.count { colorDistanceSquared(it, middle) > 18f * 18f } < outside.size * 0.25f) return
+        // An almost empty row separates the title from a photo that continues
+        // past the crop. Require both that gap and varied exterior colors to keep
+        // solid strokes that extend a little beyond the selection.
+        val depth = (1..height / 5).firstOrNull { offset ->
+            countBackground(edge + direction * offset) >= width * 0.94f
+        } ?: return
+        for (offset in 0 until depth) {
+            val start = (edge + direction * offset) * width
+            known.fill(true, start, start + width)
+        }
+    }
+    includeEdgeStrip(0, 1, region.top - 1)
+    includeEdgeStrip(height - 1, -1, region.bottom)
+    return TitleBackdrop(known, color, plane, topRows, bottomRows)
 }
 
 private fun backgroundPalette(samples: IntArray): IntArray {

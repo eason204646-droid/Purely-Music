@@ -22,7 +22,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.AudioFormat
 import android.media.AudioManager
-import android.media.MediaMetadataRetriever
 import android.media.Spatializer
 import android.net.Uri
 import android.os.Build
@@ -45,9 +44,12 @@ import com.music.purelymusic.BuildConfig
 import com.music.purelymusic.R
 import com.music.purelymusic.data.AppDatabase
 import com.music.purelymusic.data.AppFileStore
+import com.music.purelymusic.data.AudioFileMetadata
 import com.music.purelymusic.data.LyricTranslationCache
 import com.music.purelymusic.data.MetadataRepository
+import com.music.purelymusic.data.coversDiffer
 import com.music.purelymusic.data.hasCompleteLyricTranslation
+import com.music.purelymusic.data.readAudioFileMetadata
 import com.music.purelymusic.data.toEntity
 import com.music.purelymusic.data.toPlaylist
 import com.music.purelymusic.data.toSongRefs
@@ -91,26 +93,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
         playSongFromList(startingSong ?: currentPlayingList[0])
     }
 
-    private suspend fun findOrCreateAlbumId(
-        albumName: String?,
-        albumArtist: String?,
-        fallbackArtist: String,
-        coverPath: String?
-    ): String? = albumUpdateMutex.withLock {
-        if (albumName.isNullOrBlank()) return@withLock null
-        val artist = albumArtist?.takeIf { it.isNotBlank() } ?: fallbackArtist
-        albumDao.getAlbumByNameAndArtist(albumName, artist)?.let { return@withLock it.id }
-
-        val album = Album(
-            id = java.util.UUID.randomUUID().toString(),
-            name = albumName,
-            artist = artist,
-            coverUri = coverPath
-        )
-        albumDao.insertAlbum(album.toEntity())
-        album.id
-    }
-
     fun deletePlaylist(playlist: Playlist) {
         viewModelScope.launch(Dispatchers.IO) {
             // 1. 从数据库中删除 (使用你修好的 toEntity 函数)
@@ -129,116 +111,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             playlistDao.countCoverReferences(path) +
             albumDao.countCoverReferences(path)
         if (references == 0) fileStore.deleteOwnedFile(path)
-    }
-    fun saveSong(title: String, artist: String) {
-        val mUri = tempMusicUri
-        android.util.Log.d("purelymusic", "saveSong 被调用: title=$title, artist=$artist, tempMusicUri=$mUri")
-        if (mUri == null) {
-            android.util.Log.e("purelymusic", "tempMusicUri 为 null，无法保存歌曲")
-            return
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            val createdPaths = mutableListOf<String>()
-            try {
-                android.util.Log.d("purelymusic", "开始复制文件")
-                // 拷贝文件到私有目录，防止系统清理或权限丢失（不指定扩展名，让 copyFile 自动检测）
-                val pMusic = copyFile(mUri, "mus_${System.currentTimeMillis()}")
-                pMusic?.let(createdPaths::add)
-                
-                // 处理封面：如果是本地文件路径，直接使用；如果是 URI，需要复制
-                val pCover: String? = tempCoverUri?.let { uri ->
-                    val uriString = uri.toString()
-                    if (uriString.startsWith("/")) {
-                        // 已经是本地文件路径，直接使用
-                        uriString
-                    } else {
-                        // 是 URI，需要复制到本地
-                        copyFile(uri, "cov_${System.currentTimeMillis()}.jpg")
-                    }
-                }
-                if (tempCoverUri?.toString()?.startsWith("/") == false) pCover?.let(createdPaths::add)
-                
-                val pLrc = tempLrcUri?.let { uri ->
-                    val uriString = uri.toString()
-                    if (uriString.startsWith("/")) {
-                        // 已经是本地文件路径，直接使用
-                        uriString
-                    } else if (uriString.startsWith("file://")) {
-                        // 是 file:// 格式的 URI，提取路径部分
-                        uriString.substring(7)
-                    } else {
-                        // 是内容选择器的 URI，需要复制到本地
-                        copyFile(uri, "lrc_${System.currentTimeMillis()}.lrc")
-                    }
-                }
-                val originalLrc = tempLrcUri?.toString()
-                if (originalLrc != null && !originalLrc.startsWith("/") && !originalLrc.startsWith("file://")) {
-                    pLrc?.let(createdPaths::add)
-                }
-
-                android.util.Log.d("purelymusic", "文件复制结果: pMusic=$pMusic, pCover=$pCover, pLrc=$pLrc")
-
-                if (pMusic != null) {
-                    // 处理专辑逻辑
-                    val albumName = tempAlbumName
-                    val albumArtist = tempAlbumArtist
-
-                    database.withTransaction {
-                        val albumId = findOrCreateAlbumId(albumName, albumArtist, artist, pCover)
-                        val newSong = Song(
-                            id = 0,
-                            title = title,
-                            artist = artist,
-                            coverUri = pCover,
-                            musicUri = pMusic,
-                            lrcPath = pLrc,
-                            album = albumName,
-                            albumId = albumId
-                        )
-                        songDao.insertSong(newSong.toEntity())
-                    }
-                    android.util.Log.d("purelymusic", "数据库插入成功")
-
-                    // 验证数据是否真的保存了
-                    val allSongs = songDao.getAllSongs()
-                    android.util.Log.d("purelymusic", "插入后数据库中的歌曲总数: ${allSongs.size}")
-                    android.util.Log.d("purelymusic", "最新插入的歌曲: ${allSongs.lastOrNull()}")
-
-                    // 检查数据库文件
-                    val dbFile = context.getDatabasePath("am_player_db")
-                    android.util.Log.d("purelymusic", "数据库文件大小: ${dbFile.length()} bytes")
-
-                    // 重置临时状态并刷新
-                    withContext(Dispatchers.Main) {
-                        android.util.Log.d("purelymusic", "重置临时状态并刷新数据")
-                        tempMusicUri = null
-                        tempCoverUri = null
-                        tempLrcUri = null
-                        tempAlbumName = null
-                        tempAlbumArtist = null
-                        refreshData()
-                    }
-                } else {
-                    createdPaths.forEach(fileStore::deleteOwnedFile)
-                    val errorMsg = "复制音乐文件失败"
-                    android.util.Log.e("purelymusic", errorMsg)
-                    withContext(Dispatchers.Main) {
-                        saveSongError = errorMsg
-                    }
-                }
-            } catch (e: Exception) {
-                createdPaths.forEach(fileStore::deleteOwnedFile)
-                val errorMsg = "保存歌曲失败: ${e.message}"
-                android.util.Log.e("purelymusic", errorMsg, e)
-                withContext(Dispatchers.Main) {
-                    saveSongError = errorMsg
-                }
-            }
-        }
-    }
-
-    fun clearSaveSongError() {
-        saveSongError = null
     }
     fun updatePlaylistSongs(playlistId: String, newSongIds: List<Long>) {
         mutatePlaylist(playlistId) { it.copy(songIds = newSongIds) }
@@ -259,7 +131,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private val playlistUpdateMutex = Mutex()
-    private val albumUpdateMutex = Mutex()
 
     private fun mutatePlaylist(playlistId: String, transform: (Playlist) -> Playlist) {
         viewModelScope.launch {
@@ -635,14 +506,14 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
 
     // 导入临时状态
     var tempPlaylistCoverUri by mutableStateOf<Uri?>(null)
-    var tempMusicUri by mutableStateOf<Uri?>(null)
-    var tempCoverUri by mutableStateOf<Uri?>(null)
-    var tempLrcUri by mutableStateOf<Uri?>(null)
-    var tempAlbumName by mutableStateOf<String?>(null)
-    var tempAlbumArtist by mutableStateOf<String?>(null)
-    var isProcessingImport by mutableStateOf(false)
+    internal var songMetadataReview by mutableStateOf<SongMetadataReview?>(null)
+        private set
+    internal var songMetadataBusy by mutableStateOf(false)
+        private set
+    internal var songMetadataSaveFailed by mutableStateOf(false)
+        private set
 
-    // 编辑歌曲状态
+    // Editing an existing song
     var editingSong by mutableStateOf<Song?>(null)
     var editTitle by mutableStateOf("")
     var editArtist by mutableStateOf("")
@@ -653,11 +524,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     var showAddSongDialog by mutableStateOf(false)
     var selectedPlaylistForAdd by mutableStateOf<String?>(null)
     var selectedSongsForAdd by mutableStateOf<Set<Long>>(emptySet())
-
-    // 自动获取所有信息的状态
-    var isFetchingAll by mutableStateOf(false)
-        private set
-    var fetchAllError by mutableStateOf<String?>(null)
 
     // 批量导入状态
     var isBatchImporting by mutableStateOf(false)
@@ -677,28 +543,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     var batchImportSummary by mutableStateOf<String?>(null)
         private set
     
-    // 批量导入暂停状态（需要用户输入歌曲信息）
-    var batchImportPaused by mutableStateOf(false)
-        private set
-    var batchImportPendingUri by mutableStateOf<Uri?>(null)
-        private set
-    var batchImportPendingFileName by mutableStateOf<String?>(null)
-        private set
-    var batchImportPendingMusicPath by mutableStateOf<String?>(null)
-        private set
-    
-    // 批量导入待处理的歌曲队列
-    private var batchImportQueue = mutableListOf<BatchImportItem>()
-    
-    data class BatchImportItem(
-        val uri: Uri,
-        val index: Int,
-        val musicPath: String? = null,
-        val title: String? = null,
-        val artist: String? = null
-    )
+    private val batchImportQueue = ArrayDeque<Uri>()
 
-    // 保存歌曲错误状态
     var saveSongError by mutableStateOf<String?>(null)
 
     // 翻译相关状态
@@ -789,7 +635,6 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             if (value) {
                 translationJob?.cancel()
                 translateError = null
-                fetchAllError = null
             }
         }
 
@@ -1144,7 +989,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     suspend fun saveAlbumTitleArtwork(
         albumId: String,
         title: Bitmap?,
-        cleanCover: Bitmap? = null
+        cleanCover: Bitmap? = null,
+        fillColor: Int? = null
     ): Boolean = withContext(Dispatchers.IO + NonCancellable) {
         var titlePath: String? = null
         var coverPath: String? = null
@@ -1158,7 +1004,8 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
                     stored.copy(
                         titleArtworkPath = titlePath,
                         titleArtworkCoverPath = coverPath,
-                        titleArtworkEnabled = titlePath != null
+                        titleArtworkEnabled = titlePath != null,
+                        titleArtworkFillColor = fillColor.takeIf { titlePath != null }
                     )
                 )
                 stored
@@ -1173,6 +1020,9 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             false
         }
     }
+
+    suspend fun setAlbumTitleArtworkFillColor(albumId: String, artworkPath: String, color: Int?): Boolean =
+        albumDao.setTitleArtworkFillColor(albumId, artworkPath, color) == 1
 
     suspend fun renameAlbum(albumId: String, newName: String): Boolean = withContext(Dispatchers.IO) {
         val trimmedName = newName.trim()
@@ -1780,333 +1630,280 @@ private fun stop3DSurroundEffect() {
     }
 
     
-    // --- 读取音频文件元数据 ---
-    /**
-     * 从音频文件中读取元数据（歌名和歌手名）
-     * @return Pair(歌名, 歌手名)，如果读取失败则返回 Pair(null, null)
-     */
-    suspend fun readAudioMetadata(uri: Uri): Pair<String?, String?> {
-        return withContext(Dispatchers.IO) {
+    fun importSong(uri: Uri) {
+        beginSongMetadataReview(uri)
+    }
+
+    internal fun completeSongAlbum(song: Song) {
+        val uri = song.musicUri?.let {
+            if (it.startsWith("/")) Uri.fromFile(File(it)) else Uri.parse(it)
+        }
+        beginSongMetadataReview(uri, song)
+    }
+
+    private fun beginSongMetadataReview(uri: Uri?, existingSong: Song? = null) {
+        if (songMetadataBusy || songMetadataReview != null || isBatchImporting) return
+        songMetadataBusy = true
+        songMetadataSaveFailed = false
+        viewModelScope.launch {
             try {
-                val retriever = MediaMetadataRetriever()
-                retriever.setDataSource(context, uri)
-
-                val title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
-                val artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
-                    ?: retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
-                    ?: retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_AUTHOR)
-                    ?: retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_COMPOSER)
-
-                retriever.release()
-                Pair(title, artist)
-            } catch (e: Exception) {
-                Pair(null, null)
+                val tags = uri?.let { readAudioFileMetadata(context, it, fileStore) } ?: AudioFileMetadata()
+                var review = SongMetadataReview(uri, tags, existingSong)
+                songMetadataReview = review
+                if (existingSong == null && autoFetchMetadata && !offlineMode &&
+                    review.title.isNotBlank() && review.artist.isNotBlank()
+                ) {
+                    review = lookupSongMetadata(review, review.title, review.artist)
+                    songMetadataReview = review
+                }
+                if (existingSong == null && autoFetchMetadata &&
+                    review.title.isNotBlank() && review.artist.isNotBlank() &&
+                    review.albumName != null && !review.coverConflict
+                ) {
+                    saveReviewedSong(review, review.defaultSelection())
+                    songMetadataReview = null
+                    refreshData()
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.e("SongMetadata", "Could not prepare or import song", error)
+                songMetadataSaveFailed = true
+            } finally {
+                songMetadataBusy = false
             }
         }
     }
 
-    // --- 批量导入歌曲 ---
-    /**
-     * 开始批量导入歌曲
-     * @param uris 音频文件URI列表
-     */
+    internal fun searchSongMetadata(title: String, artist: String) {
+        val review = songMetadataReview ?: return
+        if (songMetadataBusy || offlineMode || title.isBlank()) return
+        songMetadataBusy = true
+        viewModelScope.launch {
+            try {
+                songMetadataReview = lookupSongMetadata(review, title.trim(), artist.trim())
+                withContext(Dispatchers.IO) {
+                    fileStore.deleteOwnedFile(review.online.coverPath)
+                    fileStore.deleteOwnedFile(review.online.lyricPath)
+                }
+            } finally {
+                songMetadataBusy = false
+            }
+        }
+    }
+
+    private suspend fun lookupSongMetadata(review: SongMetadataReview, title: String, artist: String): SongMetadataReview {
+        val online = metadataRepository.fetch(title, artist, autoFetchSource, includeLyrics = review.existingSong == null)
+        return review.copy(
+            online = online,
+            searched = true,
+            coverConflict = coversDiffer(review.tags.coverPath, online.coverPath)
+        )
+    }
+
+    private fun SongMetadataReview.defaultSelection() = SongMetadataSelection(
+        title = title, artist = artist, albumName = albumName, coverPath = defaultCover
+    )
+
+    internal fun saveSongMetadata(selection: SongMetadataSelection) {
+        val pending = songMetadataReview ?: return
+        if (songMetadataBusy || selection.title.isBlank()) return
+        if (pending.coverConflict && selection.coverPath == null && selection.customCover == null) return
+        if (pending.existingSong != null && selection.albumName.isNullOrBlank()) return
+        songMetadataBusy = true
+        songMetadataSaveFailed = false
+        viewModelScope.launch {
+            val inBatch = pending.batchFileName != null
+            try {
+                if (inBatch && songDao.findByTitleAndArtist(selection.title.trim(), selection.artist.trim()) != null) {
+                    discardMetadataFiles(pending)
+                    batchImportSkipped++
+                } else {
+                    if (pending.existingSong == null && !pending.searched && autoFetchMetadata && !offlineMode &&
+                        selection.artist.isNotBlank()
+                    ) {
+                        val found = lookupSongMetadata(pending, selection.title.trim(), selection.artist.trim())
+                        songMetadataReview = found
+                        if (found.coverConflict && selection.customCover == null) return@launch
+                        saveReviewedSong(
+                            found,
+                            selection.copy(
+                                albumName = selection.albumName ?: found.albumName,
+                                coverPath = found.defaultCover ?: selection.coverPath
+                            )
+                        )
+                    } else {
+                        saveReviewedSong(pending, selection)
+                    }
+                    if (inBatch) batchImportImported++
+                }
+                songMetadataReview = null
+                if (inBatch) processBatchImportQueue() else refreshData()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.e("SongMetadata", "Could not save song metadata", error)
+                songMetadataSaveFailed = true
+            } finally {
+                songMetadataBusy = false
+            }
+        }
+    }
+
+    private suspend fun saveReviewedSong(review: SongMetadataReview, selection: SongMetadataSelection) =
+        withContext(Dispatchers.IO + NonCancellable) {
+            val createdPaths = mutableListOf<String>()
+            val replacedCover = try {
+                suspend fun copy(uri: Uri, suffix: String): String =
+                    checkNotNull(copyFile(uri, "import_${UUID.randomUUID()}${suffix}")).also(createdPaths::add)
+
+                val musicPath = if (review.existingSong == null) copy(requireNotNull(review.audioUri), "") else null
+                val chosenCover = selection.customCover?.let { copy(it, ".img") } ?: selection.coverPath
+                val lyricPath = selection.customLyrics?.let { copy(it, ".lrc") } ?: review.online.lyricPath
+                val title = selection.title.trim()
+                val artist = selection.artist.trim()
+                val albumName = selection.albumName.orEmpty().trim()
+                database.withTransaction {
+                    val previous = review.existingSong?.let { checkNotNull(songDao.getSongById(it.id)) }
+                    val album = when {
+                        selection.albumId != null -> checkNotNull(albumDao.getAlbumById(selection.albumId))
+                        previous?.albumId != null -> albumDao.getAlbumById(previous.albumId)
+                        albumName.isNotEmpty() -> {
+                            val albumArtist = review.albumArtist(albumName, artist)
+                            albumDao.getAlbumByNameAndArtist(albumName, albumArtist)
+                                ?: Album(UUID.randomUUID().toString(), albumName, albumArtist, chosenCover ?: previous?.coverUri)
+                                    .toEntity().also { albumDao.insertAlbum(it) }
+                        }
+                        else -> null
+                    }
+                    val cover = chosenCover ?: previous?.coverUri ?: album?.coverUri
+                    if (album != null && album.coverUri == null && cover != null) {
+                        albumDao.updateAlbum(album.copy(coverUri = cover))
+                    }
+                    if (previous != null) {
+                        songDao.updateSong(previous.copy(album = album?.name, albumId = album?.id, coverUri = cover))
+                    } else {
+                        songDao.insertSong(
+                            Song(
+                                id = 0, title = title, artist = artist, coverUri = cover,
+                                musicUri = musicPath, lrcPath = lyricPath, album = album?.name, albumId = album?.id
+                            ).toEntity()
+                        )
+                    }
+                    previous?.coverUri?.takeIf { it != cover }
+                }
+            } catch (error: Exception) {
+                createdPaths.forEach(fileStore::deleteOwnedFile)
+                throw error
+            }
+            val retained = listOf(
+                selection.coverPath.takeIf { selection.customCover == null },
+                review.online.lyricPath.takeIf { selection.customLyrics == null }
+            )
+            review.temporaryPaths.filterNot(retained::contains).forEach(fileStore::deleteOwnedFile)
+            try {
+                deleteFileIfUnreferenced(replacedCover)
+            } catch (error: Exception) {
+                Log.w("SongMetadata", "Could not remove replaced cover", error)
+            }
+        }
+
     fun batchImportSongs(uris: List<Uri>) {
-        if (uris.isEmpty()) return
-
-        // 初始化队列
-        batchImportQueue = uris.mapIndexed { index, uri ->
-            BatchImportItem(uri = uri, index = index)
-        }.toMutableList()
-
-        isBatchImporting = true
+        if (uris.isEmpty() || isBatchImporting || songMetadataBusy || songMetadataReview != null) return
+        batchImportQueue.addAll(uris)
         batchImportTotal = uris.size
         batchImportProgress = 0
-        batchImportCurrentSong = null
         batchImportImported = 0
         batchImportSkipped = 0
         batchImportFailed = 0
         batchImportSummary = null
-        batchImportPaused = false
-
-        // 开始处理队列
+        isBatchImporting = true
         processBatchImportQueue()
     }
 
-    /**
-     * 处理批量导入队列
-     */
     private fun processBatchImportQueue() {
         viewModelScope.launch {
-            while (batchImportQueue.isNotEmpty() && !batchImportPaused) {
-                val item = batchImportQueue.removeAt(0)
+            while (batchImportQueue.isNotEmpty()) {
+                val uri = batchImportQueue.removeFirst()
                 batchImportProgress = batchImportTotal - batchImportQueue.size
-
+                var review: SongMetadataReview? = null
                 try {
-                    // 获取文件名用于显示
-                    val fileName = getDisplayName(item.uri)
-                        ?: item.uri.path?.substringAfterLast('/')
-                        ?: "歌曲 ${item.index + 1}"
-
-                    // 如果关闭了自动获取元数据，直接暂停让用户输入
-                    if (!_autoFetchMetadata) {
-                        batchImportCurrentSong = fileName
-                        batchImportPaused = true
-                        batchImportPendingUri = item.uri
-                        batchImportPendingFileName = fileName
-                        // 将项目放回队列开头
-                        batchImportQueue.add(0, item)
-                        return@launch
-                    }
-
-                    // 读取元数据
-                    val (title, artist) = readAudioMetadata(item.uri)
-
-                    // 如果元数据不完整，暂停并等待用户输入
-                    if (title.isNullOrBlank() || artist.isNullOrBlank()) {
-                        batchImportCurrentSong = fileName
-                        batchImportPaused = true
-                        batchImportPendingUri = item.uri
-                        batchImportPendingFileName = fileName
-                        // 将项目放回队列开头
-                        batchImportQueue.add(0, item)
-                        return@launch
-                    }
-
-                    // 显示当前正在处理的歌曲
-                    batchImportCurrentSong = title
-
-                    if (songDao.findByTitleAndArtist(title, artist) != null) {
-                        batchImportSkipped++
-                        continue
-                    }
-
-                    // 复制音乐文件到私有目录
-                    val pMusic = copyFile(item.uri, "mus_${System.currentTimeMillis()}_${item.index}")
-
-                    if (pMusic != null) {
-                        if (songDao.findByMusicUri(pMusic) != null) {
+                    val fileName = getDisplayName(uri) ?: uri.lastPathSegment.orEmpty()
+                    batchImportCurrentSong = fileName
+                    val tags = readAudioFileMetadata(context, uri, fileStore)
+                    var candidate = SongMetadataReview(uri, tags, batchFileName = fileName)
+                    review = candidate
+                    if (autoFetchMetadata && candidate.title.isNotBlank() && candidate.artist.isNotBlank()) {
+                        batchImportCurrentSong = candidate.title
+                        if (songDao.findByTitleAndArtist(candidate.title, candidate.artist) != null) {
+                            discardMetadataFiles(candidate)
                             batchImportSkipped++
-                        } else {
-                            processBatchImportSong(title, artist, pMusic, item.index)
-                            batchImportImported++
+                            continue
                         }
-                    } else {
-                        Log.e("BatchImport", "复制音乐文件失败: ${item.uri}")
-                        batchImportFailed++
+                        if (!offlineMode) {
+                            if (batchImportProgress > 1) delay(1000)
+                            candidate = lookupSongMetadata(candidate, candidate.title, candidate.artist)
+                            review = candidate
+                        }
+                        if (!candidate.coverConflict && (candidate.albumName != null || candidate.defaultCover == null)) {
+                            saveReviewedSong(candidate, candidate.defaultSelection())
+                            batchImportImported++
+                            continue
+                        }
                     }
-                } catch (e: Exception) {
-                    Log.e("BatchImport", "导入歌曲失败: ${e.message}", e)
-                    batchImportFailed++
-                }
-            }
-
-            // 队列处理完成
-            if (batchImportQueue.isEmpty()) {
-                refreshData()
-                isBatchImporting = false
-                batchImportCurrentSong = null
-                batchImportPaused = false
-                batchImportSummary = "导入完成：成功 $batchImportImported 首，跳过 $batchImportSkipped 首，失败 $batchImportFailed 首"
-            }
-        }
-    }
-
-    /**
-     * 处理单首歌曲的导入（带元数据）
-     */
-    private suspend fun processBatchImportSong(title: String, artist: String, musicPath: String, index: Int) {
-        var pCover: String? = null
-        var pLrc: String? = null
-        var albumName: String? = null
-        var albumArtist: String? = null
-
-        // 如果开启了自动获取元数据，则获取封面和歌词
-        if (_autoFetchMetadata && !offlineMode) {
-            // 每首歌间隔1秒，避免API速率限制
-            if (index > 0) {
-                delay(1000)
-            }
-
-            try {
-                val (coverPath, lrcPath) = fetchAllFromNetwork(title, artist)
-                pCover = coverPath
-                pLrc = lrcPath
-                albumName = tempAlbumName
-                albumArtist = tempAlbumArtist
-            } catch (e: Exception) {
-                Log.e("BatchImport", "获取歌曲 $title 的封面和歌词失败: ${e.message}")
-            }
-        }
-
-        try {
-            database.withTransaction {
-                val albumId = findOrCreateAlbumId(albumName, albumArtist, artist, pCover)
-                val newSong = Song(
-                    id = 0,
-                    title = title,
-                    artist = artist,
-                    coverUri = pCover,
-                    musicUri = musicPath,
-                    lrcPath = pLrc,
-                    album = albumName,
-                    albumId = albumId
-                )
-                songDao.insertSong(newSong.toEntity())
-            }
-            Log.d("BatchImport", "成功导入歌曲: $title")
-        } catch (error: Exception) {
-            listOf(musicPath, pCover, pLrc).forEach(fileStore::deleteOwnedFile)
-            throw error
-        }
-    }
-
-    /**
-     * 用户输入歌曲信息后继续批量导入
-     * 用户手动输入后，非离线模式下尝试联网补全（不受 autoFetchMetadata 设置影响）。
-     */
-    fun continueBatchImport(title: String, artist: String) {
-        val musicPath = batchImportPendingMusicPath
-        val uri = batchImportPendingUri
-        val index = batchImportTotal - batchImportQueue.size - 1
-
-        viewModelScope.launch {
-            if (songDao.findByTitleAndArtist(title, artist) != null) {
-                batchImportSkipped++
-                batchImportPaused = false
-                batchImportPendingUri = null
-                batchImportPendingFileName = null
-                batchImportPendingMusicPath = null
-                if (batchImportQueue.isNotEmpty()) batchImportQueue.removeAt(0)
-                processBatchImportQueue()
-                return@launch
-            }
-
-            var pMusic = musicPath
-            
-            // 如果没有音乐文件路径，需要先复制文件
-            if (pMusic == null && uri != null) {
-                pMusic = copyFile(uri, "mus_${System.currentTimeMillis()}")
-            }
-
-            if (pMusic != null) {
-                var pCover: String? = null
-                var pLrc: String? = null
-                var albumName: String? = null
-                var albumArtist: String? = null
-
-                if (!offlineMode) {
-                    try {
-                        val (coverPath, lrcPath) = fetchAllFromNetwork(title, artist)
-                        pCover = coverPath
-                        pLrc = lrcPath
-                        albumName = tempAlbumName
-                        albumArtist = tempAlbumArtist
-                    } catch (e: Exception) {
-                        Log.e("BatchImport", "获取歌曲 $title 的封面和歌词失败: ${e.message}")
-                    }
-                }
-
-                try {
-                    database.withTransaction {
-                        val albumId = findOrCreateAlbumId(albumName, albumArtist, artist, pCover)
-                        val newSong = Song(
-                            id = 0,
-                            title = title,
-                            artist = artist,
-                            coverUri = pCover,
-                            musicUri = pMusic,
-                            lrcPath = pLrc,
-                            album = albumName,
-                            albumId = albumId
-                        )
-                        songDao.insertSong(newSong.toEntity())
-                    }
-                    batchImportImported++
-                    Log.d("BatchImport", "成功导入歌曲: $title")
+                    songMetadataReview = candidate
+                    songMetadataSaveFailed = false
+                    return@launch
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (error: Exception) {
-                    listOf(pMusic, pCover, pLrc).forEach(fileStore::deleteOwnedFile)
+                    review?.let { discardMetadataFiles(it) }
                     batchImportFailed++
-                    Log.e("BatchImport", "保存歌曲失败", error)
+                    Log.e("BatchImport", "Could not import song", error)
                 }
-            } else {
-                batchImportFailed++
             }
-
-            // 重置暂停状态
-            batchImportPaused = false
-            batchImportPendingUri = null
-            batchImportPendingFileName = null
-            batchImportPendingMusicPath = null
-
-            // 从队列中移除已处理的项目
-            if (batchImportQueue.isNotEmpty()) {
-                batchImportQueue.removeAt(0)
-            }
-
-            // 继续处理队列
-            processBatchImportQueue()
+            finishBatchImport()
         }
     }
 
-    /**
-     * 跳过当前歌曲继续批量导入
-     */
-    fun skipBatchImport() {
-        batchImportPaused = false
-        batchImportPendingUri = null
-        batchImportPendingFileName = null
-        batchImportPendingMusicPath = null
-
-        // 从队列中移除跳过的项目
-        if (batchImportQueue.isNotEmpty()) {
-            batchImportQueue.removeAt(0)
-        }
-
-        // 继续处理队列
-        processBatchImportQueue()
-    }
-
-    /**
-     * 取消批量导入
-     */
-    fun cancelBatchImport() {
-        batchImportQueue.clear()
+    private fun finishBatchImport() {
         isBatchImporting = false
-        batchImportPaused = false
         batchImportCurrentSong = null
-        batchImportPendingUri = null
-        batchImportPendingFileName = null
-        batchImportPendingMusicPath = null
+        batchImportSummary = if (currentLanguage == "zh") {
+            "成功 ${batchImportImported} 首，跳过 ${batchImportSkipped} 首，失败 ${batchImportFailed} 首"
+        } else {
+            "${batchImportImported} imported, ${batchImportSkipped} skipped, ${batchImportFailed} failed"
+        }
+        refreshData()
+    }
+
+    private suspend fun discardMetadataFiles(review: SongMetadataReview) = withContext(Dispatchers.IO) {
+        review.temporaryPaths.forEach(fileStore::deleteOwnedFile)
+    }
+
+    internal fun dismissSongMetadata(cancelBatch: Boolean = false) {
+        val review = songMetadataReview ?: return
+        if (songMetadataBusy) return
+        songMetadataReview = null
+        songMetadataSaveFailed = false
+        viewModelScope.launch {
+            discardMetadataFiles(review)
+            if (review.batchFileName != null) {
+                batchImportSkipped++
+                if (cancelBatch) {
+                    batchImportQueue.clear()
+                    isBatchImporting = false
+                    batchImportCurrentSong = null
+                    refreshData()
+                } else {
+                    processBatchImportQueue()
+                }
+            }
+        }
     }
 
     fun clearBatchImportSummary() {
         batchImportSummary = null
-    }
-
-    // --- 自动获取所有信息（封面+歌词）---
-    suspend fun fetchAllFromNetwork(title: String, artist: String): Pair<String?, String?> {
-        fetchAllError = null
-        tempAlbumName = null
-        tempAlbumArtist = null
-        if (offlineMode) return null to null
-        isFetchingAll = true
-        return try {
-            val result = metadataRepository.fetch(title, artist, _autoFetchSource)
-            tempAlbumName = result.albumName
-            tempAlbumArtist = result.albumArtist
-            fetchAllError = result.error.takeUnless { offlineMode }
-            result.coverPath to result.lyricPath
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            if (offlineMode) return null to null
-            val message = "获取歌曲信息失败：${error.message ?: error.javaClass.simpleName}"
-            Log.e("FetchAll", message, error)
-            fetchAllError = message
-            null to null
-        } finally {
-            isFetchingAll = false
-        }
     }
 
     // --- 翻译功能 ---

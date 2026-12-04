@@ -23,6 +23,9 @@ interface SongDao {
     @Query("SELECT * FROM songs ORDER BY id DESC")
     suspend fun getAllSongs(): List<SongEntity>
 
+    @Query("SELECT * FROM songs WHERE id = :songId")
+    suspend fun getSongById(songId: Long): SongEntity?
+
     @Query("SELECT * FROM songs WHERE musicUri = :musicUri LIMIT 1")
     suspend fun findByMusicUri(musicUri: String): SongEntity?
 

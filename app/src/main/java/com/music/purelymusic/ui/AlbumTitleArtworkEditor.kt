@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -29,12 +30,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -54,7 +57,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-private enum class ArtworkEditorPage { Sources, Import, Extract }
+private enum class ArtworkEditorPage { Sources, Import, Extract, Fill }
 
 private data class ArtworkDraft(
     val title: Bitmap,
@@ -78,6 +81,14 @@ internal fun AlbumTitleArtworkEditor(
     var saving by remember { mutableStateOf(false) }
     var saveFailed by remember { mutableStateOf(false) }
     var draft by remember(page) { mutableStateOf<ArtworkDraft?>(null) }
+    var keepCoverLettering by rememberSaveable(album.id) {
+        mutableStateOf(album.titleArtworkPath != null && album.titleArtworkCoverPath == null)
+    }
+    var fillHex by rememberSaveable(page, album.id) {
+        mutableStateOf(album.titleArtworkFillColor.takeIf { page == ArtworkEditorPage.Fill }?.toArtworkFillHex())
+    }
+    val fillColor = fillHex?.let(::parseArtworkFillColor)
+    val validFill = fillHex == null || fillColor != null
     val hasArtwork = album.titleArtworkPath != null
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
@@ -129,6 +140,7 @@ internal fun AlbumTitleArtworkEditor(
                         ArtworkEditorPage.Sources -> if (chinese) "专辑艺术字" else "Album title artwork"
                         ArtworkEditorPage.Import -> if (chinese) "预览导入的艺术字" else "Preview imported artwork"
                         ArtworkEditorPage.Extract -> if (chinese) "从封面提取" else "Extract from cover"
+                        ArtworkEditorPage.Fill -> if (chinese) "艺术字填充色" else "Artwork fill color"
                     },
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
@@ -142,7 +154,16 @@ internal fun AlbumTitleArtworkEditor(
                         ArtworkEditorPage.Sources -> {
                             Text(album.name, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (hasArtwork) {
-                                AlbumArtworkPreview(album.titleArtworkPath)
+                                AlbumArtworkPreview(album.titleArtworkPath, album.titleArtworkFillColor)
+                                OutlinedButton(
+                                    onClick = { page = ArtworkEditorPage.Fill },
+                                    enabled = !saving,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Default.Colorize, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(if (chinese) "设置填充色" else "Set fill color")
+                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -191,10 +212,17 @@ internal fun AlbumTitleArtworkEditor(
                                 }
                             }
                         }
-                        ArtworkEditorPage.Import -> ImportedArtworkPreview(importedUri, chinese) { bitmap ->
+                        ArtworkEditorPage.Import -> ImportedArtworkPreview(importedUri, chinese, fillColor) { bitmap ->
                             SideEffect { draft = bitmap?.let { ArtworkDraft(it) } }
                         }
-                        ArtworkEditorPage.Extract -> CoverArtworkExtraction(coverSource, chinese, saving) { cover, extraction ->
+                        ArtworkEditorPage.Extract -> CoverArtworkExtraction(
+                            coverSource = coverSource,
+                            chinese = chinese,
+                            saving = saving,
+                            fillColor = fillColor,
+                            keepCoverLettering = keepCoverLettering,
+                            onKeepCoverLetteringChange = { keepCoverLettering = it }
+                        ) { cover, extraction ->
                             SideEffect {
                                 draft = if (cover != null && extraction != null) {
                                     ArtworkDraft(extraction.artwork, cover, extraction)
@@ -202,6 +230,18 @@ internal fun AlbumTitleArtworkEditor(
                                     null
                                 }
                             }
+                        }
+                        ArtworkEditorPage.Fill -> AlbumArtworkPreview(album.titleArtworkPath, fillColor)
+                    }
+                    if (page == ArtworkEditorPage.Fill || draft != null) {
+                        key(page, album.id) {
+                            ArtworkFillColorPicker(
+                                hex = fillHex,
+                                color = fillColor,
+                                chinese = chinese,
+                                enabled = !saving,
+                                onChange = { fillHex = it }
+                            )
                         }
                     }
                 }
@@ -226,16 +266,25 @@ internal fun AlbumTitleArtworkEditor(
                     }
                     if (page != ArtworkEditorPage.Sources) {
                         Button(
-                            enabled = draft != null && !saving,
+                            enabled = (draft != null || (page == ArtworkEditorPage.Fill && hasArtwork)) && validFill && !saving,
                             onClick = {
+                                if (page == ArtworkEditorPage.Fill) {
+                                    val path = album.titleArtworkPath ?: return@Button
+                                    persist(close = true) {
+                                        viewModel.setAlbumTitleArtworkFillColor(album.id, path, fillColor)
+                                    }
+                                    return@Button
+                                }
                                 val selected = draft ?: return@Button
                                 persist(close = true) {
-                                    val displayCover = if (selected.cover != null && selected.extraction != null) {
+                                    val displayCover = if (
+                                        !keepCoverLettering && selected.cover != null && selected.extraction != null
+                                    ) {
                                         fillAlbumTitleOnCover(selected.cover, selected.extraction)
                                     } else {
                                         null
                                     }
-                                    viewModel.saveAlbumTitleArtwork(album.id, selected.title, displayCover)
+                                    viewModel.saveAlbumTitleArtwork(album.id, selected.title, displayCover, fillColor)
                                 }
                             }
                         ) {
@@ -249,16 +298,16 @@ internal fun AlbumTitleArtworkEditor(
 }
 
 @Composable
-private fun AlbumArtworkPreview(path: String?) {
+private fun AlbumArtworkPreview(path: String?, fillColor: Int?) {
     val context = LocalContext.current
     val bitmap by produceState<Bitmap?>(null, path) {
         value = path?.let { loadAlbumBitmap(context, it, size = 480) }
     }
-    bitmap?.let { ArtworkCheckerboard(it) }
+    bitmap?.let { ArtworkCheckerboard(it, fillColor) }
 }
 
 @Composable
-private fun ImportedArtworkPreview(uri: Uri?, chinese: Boolean, onPreview: @Composable (Bitmap?) -> Unit) {
+private fun ImportedArtworkPreview(uri: Uri?, chinese: Boolean, fillColor: Int?, onPreview: @Composable (Bitmap?) -> Unit) {
     val context = LocalContext.current
     var loading by remember(uri) { mutableStateOf(true) }
     val bitmap by produceState<Bitmap?>(null, uri) {
@@ -276,7 +325,7 @@ private fun ImportedArtworkPreview(uri: Uri?, chinese: Boolean, onPreview: @Comp
             color = MaterialTheme.colorScheme.error
         )
     } else {
-        ArtworkCheckerboard(checkNotNull(bitmap))
+        ArtworkCheckerboard(checkNotNull(bitmap), fillColor)
     }
 }
 
@@ -285,6 +334,9 @@ private fun CoverArtworkExtraction(
     coverSource: String?,
     chinese: Boolean,
     saving: Boolean,
+    fillColor: Int?,
+    keepCoverLettering: Boolean,
+    onKeepCoverLetteringChange: (Boolean) -> Unit,
     onPreview: @Composable (Bitmap?, ExtractedAlbumTitle?) -> Unit
 ) {
     val context = LocalContext.current
@@ -385,7 +437,7 @@ private fun CoverArtworkExtraction(
         val preview = extraction?.artwork
         when {
             extracting -> LinearProgressIndicator(Modifier.fillMaxWidth())
-            preview != null -> ArtworkCheckerboard(preview)
+            preview != null -> ArtworkCheckerboard(preview, fillColor)
             else -> Text(
                 if (chinese) "未提取到完整字形。可缩小选区、点选字色或调节强度。" else
                     "No distinct lettering found. Tighten the selection, sample a color, or adjust the strength.",
@@ -394,10 +446,28 @@ private fun CoverArtworkExtraction(
             )
         }
     }
+    Row(
+        modifier = Modifier.fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .toggleable(
+                value = keepCoverLettering,
+                enabled = !saving,
+                role = Role.Switch,
+                onValueChange = onKeepCoverLetteringChange
+            ),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            if (chinese) "在封面上保留艺术字" else "Keep lettering on the cover",
+            modifier = Modifier.weight(1f)
+        )
+        Switch(checked = keepCoverLettering, onCheckedChange = null, enabled = !saving)
+    }
 }
 
 @Composable
-private fun ArtworkCheckerboard(bitmap: Bitmap) {
+private fun ArtworkCheckerboard(bitmap: Bitmap, fillColor: Int?) {
     Box(
         Modifier.fillMaxWidth().height(86.dp).clip(RoundedCornerShape(12.dp)),
         contentAlignment = Alignment.Center
@@ -419,7 +489,8 @@ private fun ArtworkCheckerboard(bitmap: Bitmap) {
             bitmap = remember(bitmap) { bitmap.asImageBitmap() },
             contentDescription = null,
             modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp),
-            contentScale = ContentScale.Fit
+            contentScale = ContentScale.Fit,
+            colorFilter = fillColor?.let { ColorFilter.tint(Color(it)) }
         )
     }
 }
