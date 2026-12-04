@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,7 +60,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -112,17 +112,42 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun MainScreen(viewModel: PlayerViewModel, window: Window) {
+    val context = LocalContext.current
+    var showOnboarding by remember { mutableStateOf(PreferencesManager.shouldShowOnboarding(context)) }
+    var showWhatsNew by key(RELEASE_NOTES_VERSION) {
+        rememberSaveable {
+            mutableStateOf(
+                BuildConfig.VERSION_NAME == RELEASE_NOTES_VERSION &&
+                    PreferencesManager.shouldShowReleaseNotes(RELEASE_NOTES_VERSION)
+            )
+        }
+    }
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = navBackStackEntry?.destination?.route
     val isAlbumRoute = currentRoute == "album_detail/{albumId}"
     val isPlayerRoute = currentRoute == "player"
-    val useDarkSystemBars = isSystemInDarkTheme() || isPlayerRoute || currentRoute == "equalizer" || isAlbumRoute
+    val useDarkSystemBars = isSystemInDarkTheme() ||
+        (!showOnboarding && !showWhatsNew && (isPlayerRoute || currentRoute == "equalizer" || isAlbumRoute))
     SideEffect {
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = !useDarkSystemBars
             isAppearanceLightNavigationBars = !useDarkSystemBars
         }
+    }
+
+    if (showOnboarding) {
+        OnboardingScreen(language = viewModel.currentLanguage) {
+            PreferencesManager.markOnboardingCompleted()
+            showOnboarding = false
+        }
+        return
+    }
+
+    if (showWhatsNew) {
+        LaunchedEffect(Unit) { PreferencesManager.markReleaseNotesSeen(RELEASE_NOTES_VERSION) }
+        ReleaseNotesScreen(language = viewModel.currentLanguage, onDismiss = { showWhatsNew = false })
+        return
     }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
@@ -152,21 +177,8 @@ fun MainScreen(viewModel: PlayerViewModel, window: Window) {
     }
 
     val isPrimaryRoute = currentRoute == "home" || currentRoute == "library" || currentRoute == "settings"
-    var showWhatsNew by remember { mutableStateOf(com.music.purelymusic.utils.PreferencesManager.shouldShowReleaseNotes(ReleaseNotes.version)) }
-    val context = LocalContext.current
-    var showOnboarding by remember { mutableStateOf(PreferencesManager.shouldShowOnboarding(context)) }
     val navigationHazeState = remember { HazeState() }
     val glassMenuHost = remember { GlassMenuHostState() }
-
-    if (showOnboarding) {
-        OnboardingScreen(language = viewModel.currentLanguage) {
-            PreferencesManager.markOnboardingCompleted()
-            PreferencesManager.markReleaseNotesSeen(ReleaseNotes.version)
-            showWhatsNew = false
-            showOnboarding = false
-        }
-        return
-    }
 
     CompositionLocalProvider(
         LocalLiquidGlassHazeState provides navigationHazeState,
@@ -343,22 +355,6 @@ fun MainScreen(viewModel: PlayerViewModel, window: Window) {
                         overDarkContent = isAlbumRoute,
                         onClick = { navController.navigate("player") }
                     )
-                }
-            }
-
-            if (showWhatsNew) {
-                GlassDialog(
-                    onDismissRequest = {
-                        com.music.purelymusic.utils.PreferencesManager.markReleaseNotesSeen(ReleaseNotes.version)
-                        showWhatsNew = false
-                    },
-                    properties = DialogProperties(usePlatformDefaultWidth = false)
-                ) {
-                    // The dialog shares the activity page source for live glass blur.
-                    WhatsNewSheet(language = viewModel.currentLanguage, onDismiss = {
-                        com.music.purelymusic.utils.PreferencesManager.markReleaseNotesSeen(ReleaseNotes.version)
-                        showWhatsNew = false
-                    })
                 }
             }
         }

@@ -212,7 +212,7 @@ object PreferencesManager {
         prefs?.edit()?.putBoolean(KEY_EQUALIZER_ENABLED, enabled)?.apply()
     }
 
-    /** A versioned key makes the update sheet appear exactly once after each app update. */
+    /** Records whether the release notes for this version have already been presented. */
     fun shouldShowReleaseNotes(version: String): Boolean {
         return prefs?.getString(KEY_LAST_SEEN_RELEASE_NOTES, null) != version
     }
