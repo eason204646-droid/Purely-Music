@@ -25,12 +25,12 @@
       root.classList.add('js');
     })();
   </script>
-  <link rel="stylesheet" href="assets/website/homepage.css">
-  <link rel="stylesheet" href="assets/website/release-31.css">
+  <link rel="stylesheet" href="assets/website/homepage.css?v=20261205">
+  <link rel="stylesheet" href="assets/website/release-31.css?v=20261205">
   <script src="assets/website/vendor/gsap.min.js" defer></script>
   <script src="assets/website/vendor/ScrollTrigger.min.js" defer></script>
   <script src="assets/website/homepage.js" defer></script>
-  <script src="assets/website/release-31.js" defer></script>
+  <script src="assets/website/release-31.js?v=20261205" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">跳至主要内容</a>
@@ -128,16 +128,16 @@
           <div class="release-gallery-art">
             <div class="release-gallery-track">
               <div class="release-gallery-slide" data-slide="player">
-                <a class="release-preview-link release-preview-player" href="assets/website/v31-player.webp" aria-label="放大播放界面截图">
+                <button class="release-preview release-preview-player" type="button" aria-label="放大播放界面截图" disabled>
                   <img src="assets/website/v31-player.webp" width="540" height="1114" loading="lazy" alt="新版播放界面，红色封面融入背景，下方排列曲目信息和播放控件">
                   <span class="release-preview-open" aria-hidden="true"><span class="icon i-arrow"></span></span>
-                </a>
+                </button>
               </div>
               <div class="release-gallery-slide" data-slide="album">
-                <a class="release-preview-link release-preview-album" href="assets/website/v31-album.webp" aria-label="放大专辑界面截图">
+                <button class="release-preview release-preview-album" type="button" aria-label="放大专辑界面截图" disabled>
                   <img src="assets/website/v31-album.webp" width="540" height="1114" loading="lazy" alt="新版专辑界面，红色封面铺满页首，Afterglow 艺术字、播放按钮和曲目列表依次排列">
                   <span class="release-preview-open" aria-hidden="true"><span class="icon i-arrow"></span></span>
-                </a>
+                </button>
               </div>
             </div>
           </div>
@@ -145,11 +145,6 @@
         </figure>
       </section>
       <p class="release-end"><a class="inline-link" href="https://github.com/eason204646-droid/Purely-Music/releases" target="_blank" rel="noopener noreferrer">前往版本发布页<span class="icon i-arrow" aria-hidden="true"></span></a></p>
-      <dialog class="release-lightbox" aria-labelledby="release-lightbox-title">
-        <h3 class="sr-only" id="release-lightbox-title">界面截图</h3>
-        <form method="dialog"><button type="submit" class="icon-button" aria-label="关闭截图" autofocus><span class="icon i-x" aria-hidden="true"></span></button></form>
-        <img src="assets/website/v31-player.webp" width="540" height="1114" loading="lazy" alt="">
-      </dialog>
     </section>
 
     <section class="format-section" aria-label="支持的常见音频格式">
@@ -245,6 +240,12 @@
       <div class="download-actions"><a class="button button-primary" href="https://github.com/eason204646-droid/Purely-Music/releases" target="_blank" rel="noopener noreferrer">下载<span class="button-icon"><span class="icon i-download" aria-hidden="true"></span></span></a><a class="inline-link" href="https://github.com/eason204646-droid/Purely-Music/tree/main/help" target="_blank" rel="noopener noreferrer">使用说明</a></div>
     </section>
   </main>
+
+  <dialog class="release-lightbox" aria-labelledby="release-lightbox-title">
+    <h3 class="sr-only" id="release-lightbox-title">界面截图</h3>
+    <form method="dialog"><button type="submit" class="icon-button" aria-label="关闭截图" autofocus><span class="icon i-x" aria-hidden="true"></span></button></form>
+    <div class="release-lightbox-media"></div>
+  </dialog>
 
   <footer class="site-footer"><div class="wrap"><div class="footer-top"><a class="footer-brand" href="#">Purely Music</a><nav class="footer-links" aria-label="项目链接"><a href="https://github.com/eason204646-droid/Purely-Music" target="_blank" rel="noopener noreferrer">GitHub</a><a href="https://github.com/eason204646-droid/Purely-Music/releases" target="_blank" rel="noopener noreferrer">Releases</a><a href="https://github.com/eason204646-droid/Purely-Music/issues" target="_blank" rel="noopener noreferrer">Issues</a><a href="https://ifdian.net/a/purelymusic" target="_blank" rel="noopener noreferrer">爱发电支持</a></nav></div><div class="footer-bottom"><p>© <span id="year">2026</span> Purely Music · 开源音乐播放器</p><a href="https://github.com/eason204646-droid/Purely-Music/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Mulan PSL v2</a></div></div></footer>
 </body>

@@ -76,20 +76,27 @@
     if (matches) scrollToPreview(gallery.dataset.active, 'auto');
   });
 
-  const lightbox = release.querySelector('.release-lightbox');
+  const lightbox = document.querySelector('.release-lightbox');
   if (typeof lightbox.showModal === 'function') {
     const lightboxTitle = lightbox.querySelector('h3');
-    const lightboxImage = lightbox.querySelector('img');
-    release.querySelectorAll('.release-preview-link').forEach((link) => {
-      link.setAttribute('aria-haspopup', 'dialog');
-      link.addEventListener('click', (event) => {
-        if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        lightboxTitle.textContent = link.getAttribute('aria-label');
-        lightboxImage.alt = link.querySelector('img').alt;
-        lightboxImage.src = link.href;
+    const lightboxMedia = lightbox.querySelector('.release-lightbox-media');
+    gallery.querySelectorAll('.release-preview').forEach((button) => {
+      button.disabled = false;
+      button.setAttribute('aria-haspopup', 'dialog');
+      button.addEventListener('click', () => {
+        lightboxTitle.textContent = button.getAttribute('aria-label');
+        const image = button.querySelector('img').cloneNode();
+        image.loading = 'eager';
+        lightboxMedia.replaceChildren(image);
         lightbox.showModal();
       });
+    });
+    lightbox.addEventListener('close', () => {
+      if (!lightbox.open) lightboxMedia.replaceChildren();
+    });
+    window.addEventListener('pagehide', () => {
+      if (lightbox.open) lightbox.close();
+      lightboxMedia.replaceChildren();
     });
     lightbox.addEventListener('click', (event) => {
       if (event.target !== lightbox) return;
