@@ -76,52 +76,68 @@
     </dl>
 
     <section class="release-section wrap" id="v31" aria-labelledby="release-title">
-      <header class="release-heading reveal">
-        <p class="release-edition"><span lang="en">Purely Music</span><span>3.1 更新</span></p>
-        <h2 id="release-title"><span>给专辑一个</span><span>自己的名字。</span></h2>
-        <p class="section-description">把封面字样带进专辑页，看看焕新后的播放与收藏体验。</p>
-      </header>
+      <div class="release-sleeve">
+        <header class="release-heading">
+          <p class="release-edition"><span lang="en">Purely Music</span><span>3.1 更新</span></p>
+          <p class="release-feature-name">专辑艺术字</p>
+          <h2 id="release-title"><span>让封面字样</span><span>成为标题。</span></h2>
+          <p class="release-description">从封面框选原有字样，或导入透明图片，把艺术字用作专辑页标题。</p>
+        </header>
 
-      <article class="release-artwork" aria-labelledby="release-artwork-title">
-        <div class="release-artwork-copy">
-          <h3 id="release-artwork-title">专辑艺术字</h3>
-          <p>从封面提取原有字样，或导入一张透明图片，让它成为专辑页的标题。</p>
-          <p class="release-artwork-tip"><strong>在应用中试试</strong><span>先在「设置 → 实验性功能」开启专辑艺术字，再到资料库长按专辑使用。</span></p>
-        </div>
         <figure class="release-comparison">
-          <div class="release-stage">
-            <img class="release-cover" src="assets/website/album-red.webp" width="640" height="640" loading="lazy" alt="朱红色丝带封面，示例专辑名为 Afterglow">
-            <div class="release-lettering" aria-hidden="true"><span lang="en">Afterglow</span></div>
-            <div class="release-plain" aria-hidden="true" hidden><span lang="en">Afterglow</span></div>
-            <div class="release-divider" aria-hidden="true" hidden><span></span></div>
-            <input class="release-slider" type="range" min="0" max="100" value="71" aria-label="专辑艺术字显示比例" aria-describedby="release-compare-hint" dir="rtl" hidden>
+          <div class="release-turntable">
+            <div class="release-record" aria-hidden="true"></div>
+            <div class="release-stage">
+              <img class="release-cover" src="assets/website/album-red.webp" width="640" height="640" loading="lazy" alt="朱红色丝带封面，示例专辑名为 Afterglow">
+              <div class="release-lettering" aria-hidden="true"><span lang="en">Afterglow</span></div>
+              <div class="release-plain" aria-hidden="true" hidden><span lang="en">Afterglow</span></div>
+              <div class="release-divider" aria-hidden="true" hidden><span></span></div>
+              <input class="release-slider" type="range" min="0" max="100" value="100" aria-label="专辑艺术字显示比例" aria-describedby="release-compare-hint" dir="rtl" hidden>
+            </div>
           </div>
           <figcaption class="release-caption">
             <span class="release-caption-static">专辑艺术字效果示意</span>
-            <span class="release-compare-legend" hidden><span>普通标题</span><span id="release-compare-hint">拖动或用方向键对比</span><span>专辑艺术字</span></span>
+            <div class="release-compare-controls" role="group" aria-label="标题对比" hidden>
+              <button type="button" data-artwork="0">普通标题</button>
+              <span id="release-compare-hint">拖动对比<span class="sr-only">，也可用方向键操作</span></span>
+              <button type="button" data-artwork="100">专辑艺术字</button>
+            </div>
           </figcaption>
         </figure>
-      </article>
 
-      <div class="release-interface">
-        <h3 class="release-interface-title">播放页与专辑页，重新设计。</h3>
-        <div class="release-previews">
-          <figure class="release-preview release-preview-player">
-            <div class="release-preview-art">
-              <img src="assets/website/v31-player.webp" width="540" height="1114" loading="lazy" alt="新版播放界面，红色封面融入背景，下方排列曲目信息和播放控件">
-              <a class="release-preview-link" href="assets/website/v31-player.webp" aria-label="放大播放界面截图"><span class="icon i-arrow" aria-hidden="true"></span></a>
-            </div>
-            <figcaption><h4>播放界面重塑</h4><p>封面融入背景，播放控件和歌词有了各自清晰的位置。</p></figcaption>
-          </figure>
-          <figure class="release-preview release-preview-album">
-            <div class="release-preview-art">
-              <img src="assets/website/v31-album.webp" width="540" height="1114" loading="lazy" alt="新版专辑界面，红色封面铺满页首，Afterglow 艺术字、播放按钮和曲目列表依次排列">
-              <a class="release-preview-link" href="assets/website/v31-album.webp" aria-label="放大专辑界面截图"><span class="icon i-arrow" aria-hidden="true"></span></a>
-            </div>
-            <figcaption><h4>专辑界面重塑</h4><p>封面铺满页首，背景与按钮呼应封面色彩，曲目列表紧随其后。</p></figcaption>
-          </figure>
-        </div>
+        <p class="release-artwork-tip">先在「设置 → 实验性功能」开启专辑艺术字，再到资料库长按专辑使用。</p>
       </div>
+
+      <section class="release-interface" aria-labelledby="release-interface-title">
+        <div class="release-interface-copy">
+          <h3 id="release-interface-title"><span>一张封面，</span><span>两种打开方式。</span></h3>
+          <div class="release-view-list" role="group" aria-label="切换界面焦点">
+            <div class="release-view-item">
+              <h4 id="release-player-label">播放界面重塑</h4>
+              <p id="release-player-summary">封面融入背景，播放控件与歌词各有清晰的位置。</p>
+              <button type="button" data-preview="player" aria-labelledby="release-player-label" aria-describedby="release-player-summary" aria-controls="release-gallery" hidden><span class="icon i-arrow" aria-hidden="true"></span></button>
+            </div>
+            <div class="release-view-item">
+              <h4 id="release-album-label">专辑界面重塑</h4>
+              <p id="release-album-summary">封面铺满页首，页面色彩随封面变化，曲目列表紧随其后。</p>
+              <button type="button" data-preview="album" aria-labelledby="release-album-label" aria-describedby="release-album-summary" aria-controls="release-gallery" hidden><span class="icon i-arrow" aria-hidden="true"></span></button>
+            </div>
+          </div>
+        </div>
+        <figure class="release-gallery" id="release-gallery" data-active="player" aria-label="新版界面截图">
+          <div class="release-gallery-art">
+            <a class="release-preview-link release-preview-player" href="assets/website/v31-player.webp" aria-label="放大播放界面截图">
+              <img src="assets/website/v31-player.webp" width="540" height="1114" loading="lazy" alt="新版播放界面，红色封面融入背景，下方排列曲目信息和播放控件">
+              <span class="release-preview-open" aria-hidden="true"><span class="icon i-arrow"></span></span>
+            </a>
+            <a class="release-preview-link release-preview-album" href="assets/website/v31-album.webp" aria-label="放大专辑界面截图">
+              <img src="assets/website/v31-album.webp" width="540" height="1114" loading="lazy" alt="新版专辑界面，红色封面铺满页首，Afterglow 艺术字、播放按钮和曲目列表依次排列">
+              <span class="release-preview-open" aria-hidden="true"><span class="icon i-arrow"></span></span>
+            </a>
+          </div>
+          <figcaption>Purely Music 3.1 界面实拍</figcaption>
+        </figure>
+      </section>
       <p class="release-end"><a class="inline-link" href="https://github.com/eason204646-droid/Purely-Music/releases" target="_blank" rel="noopener noreferrer">前往版本发布页<span class="icon i-arrow" aria-hidden="true"></span></a></p>
       <dialog class="release-lightbox" aria-labelledby="release-lightbox-title">
         <h3 class="sr-only" id="release-lightbox-title">界面截图</h3>
