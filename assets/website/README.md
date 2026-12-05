@@ -13,8 +13,11 @@ two shorter panels. Mobile uses a single column and simplified album poses.
 
 The original navigation anchors, GitHub/download/help/support links and Mulan PSL
 v2 attribution are retained. Feature copy follows the README and playback code.
-Release details live on GitHub Releases rather than a hardcoded version badge.
-Cover images and lyric/waveform examples are clearly described as illustrations.
+The 3.1 release section includes a keyboard-accessible comparison of album
+titles and two expandable app screenshots. Its copy follows the in-app release
+notes and the album title artwork setting. The heading demonstration uses
+sample lettering and the same cover as the screenshots. GitHub Releases hosts
+the installers and release history.
 
 Progressive enhancement includes a two-cover carousel, lyric-style toggle,
 constant-speed audio-format marquee with a pause button, GSAP hero entrance and
@@ -31,6 +34,9 @@ scrubbing. Static content stays readable without JavaScript or GSAP.
   `exec-08993ba5-7c61-4560-ab01-a5dc813771fb.png`.
 - `album-red.webp`: from `app/src/main/res/drawable/onboarding_album_art.png`.
 - `album-coast.webp`: from `app/src/main/res/drawable/default_cover.jpg`.
+- `v31-player.webp` and `v31-album.webp`: screenshots of Purely Music 3.1
+  on an Android emulator using the bundled red cover and the Afterglow demo
+  album. The screenshots omit the Android status and navigation bars.
 - `app-icon.webp`: from `app/src/main/ic_launcher-playstore.png`.
 - `icons/*.svg`: [Tabler Icons](https://github.com/tabler/tabler-icons) outline
   icons, with stroke width adjusted to 1.5. MIT license: `icons/LICENSE`.

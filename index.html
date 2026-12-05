@@ -9,7 +9,7 @@
   <meta name="description" content="Purely Music，一款开源 Android 本地音乐播放器。整理你的歌曲、专辑与歌单，跟随同步歌词聆听，按自己的喜好设置智能混音、交叉渐变和声音效果。">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Purely Music · 聆听，由自己">
-  <meta property="og:description" content="让收藏的音乐回到生活里。开源 Android 本地音乐播放器，支持音乐库、同步歌词与智能混音。">
+  <meta property="og:description" content="Purely Music 3.1 带来专辑艺术字，以及重新设计的播放页和专辑页。为 Android 打造的开源本地音乐播放器。">
   <meta property="og:locale" content="zh_CN">
   <link rel="icon" href="assets/website/app-icon.webp" type="image/webp">
   <link rel="preload" as="image" href="assets/website/vinyl-sculpture.webp" fetchpriority="high">
@@ -26,9 +26,11 @@
     })();
   </script>
   <link rel="stylesheet" href="assets/website/homepage.css">
+  <link rel="stylesheet" href="assets/website/release-31.css">
   <script src="assets/website/vendor/gsap.min.js" defer></script>
   <script src="assets/website/vendor/ScrollTrigger.min.js" defer></script>
   <script src="assets/website/homepage.js" defer></script>
+  <script src="assets/website/release-31.js" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">跳至主要内容</a>
@@ -39,6 +41,7 @@
         <span>Purely Music</span>
       </a>
       <nav class="primary-nav" id="primary-nav" aria-label="主导航">
+        <a class="nav-release" href="#v31">3.1 更新</a>
         <a href="#features">功能</a>
         <a href="#auto-fetch">自动获取</a>
         <a href="#tech">技术栈</a>
@@ -60,7 +63,7 @@
         <p class="hero-description">一款开源 Android 本地音乐播放器。让收藏的专辑、歌单与歌词，回到你的日常。</p>
         <div class="hero-actions">
           <a class="button button-primary" href="https://github.com/eason204646-droid/Purely-Music/releases" target="_blank" rel="noopener noreferrer">下载<span class="button-icon"><span class="icon i-download" aria-hidden="true"></span></span></a>
-          <a class="button button-secondary" href="#features">探索功能<span class="button-icon"><span class="icon i-arrow" aria-hidden="true"></span></span></a>
+          <a class="button button-secondary hero-release" href="#v31">看看 3.1<span class="button-icon"><span class="icon i-arrow" aria-hidden="true"></span></span></a>
         </div>
       </div>
       <figure class="hero-visual"><div class="record-stage"><img src="assets/website/vinyl-sculpture.webp" width="1254" height="1254" fetchpriority="high" alt="黑胶唱片被流动的红色丝带环绕，形成音乐雕塑"></div></figure>
@@ -71,6 +74,61 @@
       <div class="fact"><dt>本地播放</dt><dd>离线也能听收藏</dd></div>
       <div class="fact"><dt>Mulan PSL v2</dt><dd>代码开放，欢迎参与</dd></div>
     </dl>
+
+    <section class="release-section wrap" id="v31" aria-labelledby="release-title">
+      <header class="release-heading reveal">
+        <p class="release-edition"><span lang="en">Purely Music</span><span>3.1 更新</span></p>
+        <h2 id="release-title"><span>给专辑一个</span><span>自己的名字。</span></h2>
+        <p class="section-description">把封面字样带进专辑页，看看焕新后的播放与收藏体验。</p>
+      </header>
+
+      <article class="release-artwork" aria-labelledby="release-artwork-title">
+        <div class="release-artwork-copy">
+          <h3 id="release-artwork-title">专辑艺术字</h3>
+          <p>从封面提取原有字样，或导入一张透明图片，让它成为专辑页的标题。</p>
+          <p class="release-artwork-tip"><strong>在应用中试试</strong><span>先在「设置 → 实验性功能」开启专辑艺术字，再到资料库长按专辑使用。</span></p>
+        </div>
+        <figure class="release-comparison">
+          <div class="release-stage">
+            <img class="release-cover" src="assets/website/album-red.webp" width="640" height="640" loading="lazy" alt="朱红色丝带封面，示例专辑名为 Afterglow">
+            <div class="release-lettering" aria-hidden="true"><span lang="en">Afterglow</span></div>
+            <div class="release-plain" aria-hidden="true" hidden><span lang="en">Afterglow</span></div>
+            <div class="release-divider" aria-hidden="true" hidden><span></span></div>
+            <input class="release-slider" type="range" min="0" max="100" value="71" aria-label="专辑艺术字显示比例" aria-describedby="release-compare-hint" dir="rtl" hidden>
+          </div>
+          <figcaption class="release-caption">
+            <span class="release-caption-static">专辑艺术字效果示意</span>
+            <span class="release-compare-legend" hidden><span>普通标题</span><span id="release-compare-hint">拖动或用方向键对比</span><span>专辑艺术字</span></span>
+          </figcaption>
+        </figure>
+      </article>
+
+      <div class="release-interface">
+        <h3 class="release-interface-title">播放页与专辑页，重新设计。</h3>
+        <div class="release-previews">
+          <figure class="release-preview release-preview-player">
+            <div class="release-preview-art">
+              <img src="assets/website/v31-player.webp" width="540" height="1114" loading="lazy" alt="新版播放界面，红色封面融入背景，下方排列曲目信息和播放控件">
+              <a class="release-preview-link" href="assets/website/v31-player.webp" aria-label="放大播放界面截图"><span class="icon i-arrow" aria-hidden="true"></span></a>
+            </div>
+            <figcaption><h4>播放界面重塑</h4><p>封面融入背景，播放控件和歌词有了各自清晰的位置。</p></figcaption>
+          </figure>
+          <figure class="release-preview release-preview-album">
+            <div class="release-preview-art">
+              <img src="assets/website/v31-album.webp" width="540" height="1114" loading="lazy" alt="新版专辑界面，红色封面铺满页首，Afterglow 艺术字、播放按钮和曲目列表依次排列">
+              <a class="release-preview-link" href="assets/website/v31-album.webp" aria-label="放大专辑界面截图"><span class="icon i-arrow" aria-hidden="true"></span></a>
+            </div>
+            <figcaption><h4>专辑界面重塑</h4><p>封面铺满页首，背景与按钮呼应封面色彩，曲目列表紧随其后。</p></figcaption>
+          </figure>
+        </div>
+      </div>
+      <p class="release-end"><a class="inline-link" href="https://github.com/eason204646-droid/Purely-Music/releases" target="_blank" rel="noopener noreferrer">前往版本发布页<span class="icon i-arrow" aria-hidden="true"></span></a></p>
+      <dialog class="release-lightbox" aria-labelledby="release-lightbox-title">
+        <h3 class="sr-only" id="release-lightbox-title">界面截图</h3>
+        <form method="dialog"><button type="submit" class="icon-button" aria-label="关闭截图" autofocus><span class="icon i-x" aria-hidden="true"></span></button></form>
+        <img src="assets/website/v31-player.webp" width="540" height="1114" loading="lazy" alt="">
+      </dialog>
+    </section>
 
     <section class="format-section" aria-label="支持的常见音频格式">
       <div class="format-caption wrap"><p>熟悉的格式，直接导入。</p><button class="text-button marquee-toggle" type="button" aria-pressed="false" hidden>暂停滚动</button></div>
