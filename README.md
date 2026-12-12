@@ -87,6 +87,7 @@ Windows PowerShell：
 
 ## 文档
 
+- [官网预览与 Cloudflare Pages 部署](assets/website/README.md)
 - [使用说明](help/使用说明.md)
 - [功能特性](help/功能特性.md)
 - [疑难解答](help/疑难解答.md)
