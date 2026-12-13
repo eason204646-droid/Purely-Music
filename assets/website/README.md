@@ -1,6 +1,6 @@
 # Purely Music 官网
 
-入口为仓库根目录的 [index.html](../../index.html)。直接打开即可预览。页面使用原生 HTML、CSS 和 JavaScript，插画、字体、歌曲和应用截图都随站点分发。
+官网首页为 [index.html](../../index.html)，专辑艺术字专题为 [artwork.html](../../artwork.html)。页面使用原生 HTML、CSS 和 JavaScript，插画、字体、音频、封面、艺术字和应用截图都随站点分发。建议使用本地 HTTP 服务完整预览填充色和音频效果。
 
 ## Cloudflare Pages
 
@@ -14,7 +14,7 @@
 | 构建命令 | `node scripts/build-site.mjs` |
 | 构建输出目录 | `build/site` |
 
-保存后，推送包含官网文件的提交即可触发已开启的 Git 自动部署。若设有构建监视路径，请覆盖 `index.html`、`assets/website/**` 和 `scripts/build-site.mjs`。可参考 [Cloudflare Pages 静态 HTML 指南](https://developers.cloudflare.com/pages/framework-guides/deploy-anything/)。
+保存后，推送包含官网文件的提交即可触发已开启的 Git 自动部署。若设有构建监视路径，请覆盖 `index.html`、`artwork.html`、`assets/website/**` 和 `scripts/build-site.mjs`。专题在 Pages 的路径是 `/artwork`。可参考 [Cloudflare Pages 静态 HTML 指南](https://developers.cloudflare.com/pages/framework-guides/deploy-anything/)。
 
 [构建脚本](../../scripts/build-site.mjs) 只依赖 Node.js 内置模块。它按文件清单复制官网资源，输出目录由构建生成，无需提交。官网不需要 Android SDK、Gradle、npm 依赖、签名或 API 密钥。
 
@@ -27,10 +27,11 @@ python -m http.server 8000 --bind 127.0.0.1 --directory build/site
 
 ## 内容维护
 
-- 目前两个下载按钮都指向 [v3.1 的 APK](https://github.com/eason204646-droid/Purely-Music/releases/download/v3.1/purelymusic.apk)。更新版本时需同时检查首页徽标、说明、下载链接与截图。GitHub Releases 仍是安装包来源。
+- 首页和专题的下载按钮都指向 [v3.1 的 APK](https://github.com/eason204646-droid/Purely-Music/releases/download/v3.1/purelymusic.apk)。更新版本时需同时检查首页徽标、说明、下载链接与截图。GitHub Releases 仍是安装包来源。
+- [专题的素材与提取参数](lettering/README.md)列出了 16 组封面和透明字形的来源。链接可加上唱片标识，例如 `/artwork?album=jay` 或 `/artwork?album=1989`。
 - 功能说明对应 Android 项目中的 `AutoMixPlanner.kt`、`AppFileStore.kt`、`LrcParser.kt`、`NetworkAccess.kt` 以及 `ReleaseNotes.kt`。实际混音取决于两首歌曲和设备能力。
 - `coast/breeze.mp3`、`coast/glow.mp3`、`coast/moon.mp3` 分别为官网原创器乐片段《海风来信》《余晖》《月光漫游》。`coast/blend.mp3` 是前两段在 84 BPM 下预混的衔接示例。歌词为演示文案。音频仅在用户操作后加载，网页没有调用 Android 的混音或歌词服务。
-- `coast/chinese.woff2` 取自 [Noto Sans SC](https://github.com/google/fonts/tree/main/ofl/notosanssc) 可变字体，使用 fontTools 按 `index.html` 和 `coast/main.js` 的字符子集化，授权见 [OFL](fonts/NotoSansSC-OFL.txt)。新增文字后，可把这两个文件的 UTF-8 内容合并为 `text.txt`，用以下命令重新生成。
+- `coast/chinese.woff2` 取自 [Noto Sans SC](https://github.com/google/fonts/tree/main/ofl/notosanssc) 可变字体，授权见 [OFL](fonts/NotoSansSC-OFL.txt)。新增文字后，将 `index.html`、`artwork.html`、`coast/main.js`、`coast/nav.js` 和 `lettering/gallery.js` 的 UTF-8 内容合并为 `text.txt`，再用 fontTools 生成子集。
 
 ```sh
 python -m fontTools.subset "NotoSansSC[wght].ttf" --text-file=text.txt --flavor=woff2 --no-hinting --output-file=assets/website/coast/chinese.woff2

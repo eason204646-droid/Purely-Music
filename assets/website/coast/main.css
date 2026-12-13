@@ -275,8 +275,9 @@ h2 { font-size: clamp(32px, 3.1vw, 50px); line-height: 1.32; letter-spacing: -.0
 .preview .section { grid-template-columns: 51% 41% }
 .preview .section-copy { grid-column: 2; grid-row: 1 }
 .section-copy > p:not(.label) { margin-top: 25px }
-.tip { padding-left: 19px; border-left: 3px solid var(--accent); font-size: 15px }
+.tip { margin-top: 25px; padding-left: 19px; border-left: 3px solid var(--accent); font-size: 15px; color: var(--muted); line-height: 1.9 }
 .tip strong { display: block; color: var(--ink); font-size: 17px; margin-bottom: 5px }
+.tip .text-link { color: var(--hot); margin-top: 12px }
 .screens { display: flex; gap: 6%; justify-content: center; padding-block: 6% }
 .screens a { position: relative; width: 42%; max-width: 245px; border-radius: 13% / 6.3%; background: #0e0f12; box-shadow: 0 22px 40px -14px #1224415e, 0 4px 10px #03142354, 0 0 0 2px #60666b; cursor: zoom-in; transition: translate .45s var(--ease) }
 .screens a:first-child { transform: translateY(-6%) }
@@ -375,7 +376,7 @@ footer .brand img { width: 31px; height: 31px }
 }
 @media (max-width: 940px) {
   .brand { font-size: 19px }
-  nav { gap: 21px }
+  nav { gap: 16px }
   nav a { font-size: 14px }
   .github { font-size: 0; gap: 0 }
   .github::before { margin-right: 20px }
